@@ -36,7 +36,7 @@ https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/flclash/overrides/lite.j
 
 **Egern**
 
-工具 → 下载配置，导入对应链接，再进策略组 `所有节点` 填入订阅地址即可（没有 `✨` 节点的话把 `AI 服务` 切到 `美国节点`）：
+工具 → 下载配置，导入对应链接，再进策略组 `所有节点` 填入订阅地址即可：
 
 `default`
 
@@ -55,6 +55,10 @@ https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/profiles/full.yaml
 ```text
 https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/profiles/lite.yaml
 ```
+
+**精选节点**
+
+默认归类名称含 `✨` 的节点（如自建、AI 专用或高价线路），手动固定选线，已从 `自动选择` 和各地区池排除，避免日常流量误用。使用 FlClash 覆写脚本时，若订阅中无匹配节点会自动隐藏该分组，也可通过脚本顶部 `starPattern` 自定义匹配关键字。
 
 **Sub-Store（可选）**
 

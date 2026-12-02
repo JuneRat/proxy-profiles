@@ -47,7 +47,7 @@ const CONFIG_DATA = {
     }
   },
   "healthCheck": {
-    "url": "http://www.gstatic.com/generate_204",
+    "url": "https://www.gstatic.com/generate_204",
     "expectedStatus": 204,
     "timeout": 5000,
     "lazy": true
@@ -205,10 +205,9 @@ const CONFIG_DATA = {
       "id": "star",
       "name": "精选节点",
       "kind": "pool",
-      "type": "fallback",
+      "type": "select",
       "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png",
       "poolRole": "star",
-      "interval": 600,
       "optionalStar": true
     },
     {
@@ -749,11 +748,6 @@ function buildProxyGroups(config, hasStarNodes, starPattern, excludeInfo) {
         group.filter = starPattern;
         const ex = joinRe2Exclude([infoClause]);
         if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
       } else if (def.poolRole === 'region') {
         group.filter = pt.regions[def.regionKey];
         const ex = joinRe2Exclude([infoClause, starClause]);

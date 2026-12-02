@@ -310,7 +310,7 @@ function renderFlclashProfileYaml(edition) {
           : '  # 自动测速（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）',
       );
     } else if (groupId === 'star') {
-      push('  # 精选分组（独立匹配含 ✨ 标记的订阅节点，fallback 避免频繁切 IP 触发 AI 风控）');
+      push('  # 精选分组（独立匹配含 ✨ 标记的订阅节点，手动选择固定线路，防跳 IP 触发 AI 风控）');
     } else if (groupId === 'hk') {
       push('  # 地区自动分组（纯 Go RE2 正则）');
     } else if (groupId === 'residential') {
@@ -394,11 +394,6 @@ function renderFlclashProfileYaml(edition) {
           '    use:',
           '      - AllNodes',
           `    filter: ${quoteYamlString(flPatterns.star)}`,
-          `    url: ${HEALTH_CHECK.proxyTestUrl}`,
-          `    expected-status: ${HEALTH_CHECK.expectedStatus}`,
-          `    interval: ${spec.interval}`,
-          `    timeout: ${HEALTH_CHECK.timeoutMs}`,
-          `    lazy: ${HEALTH_CHECK.lazy}`,
         );
       } else if (spec.poolRole === 'other') {
         push(
@@ -710,7 +705,7 @@ function renderEgernProfileYaml(edition) {
           : '  # 智能选优（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）',
       );
     } else if (groupId === 'star') {
-      push('  # 精选分组（独立匹配含 ✨ 标记的订阅节点，fallback 避免频繁切 IP 触发 AI 风控）');
+      push('  # 精选分组（独立匹配含 ✨ 标记的订阅节点，手动选择固定线路，防跳 IP 触发 AI 风控）');
     } else if (groupId === 'hk') {
       push('  # 地区自动分组');
     } else if (groupId === 'residential') {
@@ -785,8 +780,6 @@ function renderEgernProfileYaml(edition) {
           '        - 所有节点',
           '      flatten: true',
           `      filter: ${quoteYamlString(egPatterns.star)}`,
-          `      interval: ${spec.interval}`,
-          `      timeout: ${HEALTH_CHECK.timeoutSec}`,
           `      icon: ${spec.icon}`,
         );
       } else if (spec.poolRole === 'region') {
@@ -1251,11 +1244,6 @@ function buildProxyGroups(config, hasStarNodes, starPattern, excludeInfo) {
         group.filter = starPattern;
         const ex = joinRe2Exclude([infoClause]);
         if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
       } else if (def.poolRole === 'region') {
         group.filter = pt.regions[def.regionKey];
         const ex = joinRe2Exclude([infoClause, starClause]);
@@ -2261,7 +2249,7 @@ function validateOverrideScript(edition, jsSource, filename) {
   // 验证含 ✨ 时生成「精选节点」并置顶 AI 服务，且所有节点池使用 include-all: true
   const starGroup = outStar['proxy-groups'].find((g) => g.name === '精选节点');
   assert(Boolean(starGroup), `${ctx}: 含 ✨ 节点时必须生成 精选节点`);
-  assert(starGroup.type === 'fallback' && starGroup.interval === 600, `${ctx}: 精选节点必须为 600s fallback`);
+  assert(starGroup.type === 'select' && !('interval' in starGroup), `${ctx}: 精选节点必须为 select 手动选择组`);
   const aiGroupStar = outStar['proxy-groups'].find((g) => g.name === 'AI 服务');
   assert(aiGroupStar.proxies[0] === '精选节点', `${ctx}: 含 ✨ 节点时 AI 服务首项必须为 精选节点`);
   for (const g of outStar['proxy-groups']) {

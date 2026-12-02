@@ -41,7 +41,7 @@ bypass_tunnel_proxy:
 # 仅含 CN + 私有网段（~228 KB），控制 iOS NE 内存；ASN 使用内置库
 geoip_db_url: https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/Country-only-cn-private.mmdb
 
-proxy_latency_test_url: http://www.gstatic.com/generate_204
+proxy_latency_test_url: https://www.gstatic.com/generate_204
 direct_latency_test_url: http://wifi.vivo.com.cn/generate_204
 
 # ------------------------------------------------------------------------------
@@ -216,15 +216,13 @@ policy_groups:
       timeout: 5
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Available.png
 
-  # 精选分组（独立匹配含 ✨ 标记的订阅节点，fallback 避免频繁切 IP 触发 AI 风控）
-  - fallback:
+  # 精选分组（独立匹配含 ✨ 标记的订阅节点，手动选择固定线路，防跳 IP 触发 AI 风控）
+  - select:
       name: 精选节点
       policies:
         - 所有节点
       flatten: true
       filter: '✨'
-      interval: 600
-      timeout: 5
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png
 
   # 地区自动分组

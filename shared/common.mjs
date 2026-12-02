@@ -39,7 +39,7 @@ export const ICONS = {
 };
 
 export const HEALTH_CHECK = {
-  proxyTestUrl: 'http://www.gstatic.com/generate_204',
+  proxyTestUrl: 'https://www.gstatic.com/generate_204',
   directTestUrl: 'http://wifi.vivo.com.cn/generate_204',
   expectedStatus: 204,
   timeoutMs: 5000,
@@ -50,7 +50,6 @@ export const HEALTH_CHECK = {
     subscription: 43200,
     providerHealth: 1800,
     auto: 600,
-    star: 600,
     fallback: 1200,
     region: 1800,
   },
