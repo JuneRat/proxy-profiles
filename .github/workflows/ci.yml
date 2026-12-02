@@ -1,0 +1,73 @@
+name: Validate & Upstream Health
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  schedule:
+    # 每周一北京时间 12:00（UTC 04:00）巡检上游规则源与图标健康状态
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  validate-profiles:
+    name: Build & Consistency Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify artifacts match shared/ and run full validation suite
+        run: npm run check
+
+  verify-mihomo-core:
+    name: Mihomo Core Verification (mihomo -t)
+    needs: validate-profiles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download latest Mihomo binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ASSET_URL=$(gh api repos/MetaCubeX/mihomo/releases/latest \
+            --jq '([.assets[] | select(.name | test("^mihomo-linux-amd64-compatible-.*\\.gz$"))] + [.assets[] | select(.name | test("^mihomo-linux-amd64-v[0-9].*\\.gz$"))])[0].browser_download_url')
+          test -n "$ASSET_URL"
+          curl -fsSL "$ASSET_URL" -o /tmp/mihomo.gz
+          gunzip -f /tmp/mihomo.gz
+          chmod +x /tmp/mihomo
+          /tmp/mihomo -v
+
+      - name: Run mihomo -t against all profiles and overrides
+        env:
+          MIHOMO_BIN: /tmp/mihomo
+        run: npm run test:mihomo
+
+  check-upstreams:
+    name: Upstream Rulesets & Icons Health
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Probe all upstream rulesets, icons, no-resolve safety, and Egern size budgets
+        run: npm run upstream

@@ -1,0 +1,6 @@
+# 自定义直连规则 (Direct)
+# 常见格式示例：
+# DOMAIN,example.com
+# DOMAIN-SUFFIX,example.com
+# DOMAIN-KEYWORD,example
+# IP-CIDR,192.168.0.0/16,no-resolve

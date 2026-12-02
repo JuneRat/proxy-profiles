@@ -1,0 +1,5 @@
+# 自定义拦截 / 去广告规则 (Reject)
+# 常见格式示例：
+# DOMAIN,ads.example.com
+# DOMAIN-SUFFIX,ad.example.com
+# DOMAIN-KEYWORD,tracking

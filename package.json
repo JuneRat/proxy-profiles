@@ -1,0 +1,16 @@
+{
+  "name": "proxy-profiles",
+  "private": true,
+  "description": "FlClash (Mihomo) & Egern dual-platform proxy profiles built from a single source of truth",
+  "repository": "https://github.com/JuneRat/proxy-profiles",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "upstream": "node scripts/check-upstreams.mjs",
+    "test:mihomo": "node scripts/verify-mihomo.mjs"
+  }
+}

@@ -1,0 +1,26 @@
+# macOS / Windows / Linux
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+*~
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local / Private overrides & subscriptions (never commit real sub URLs)
+*.local.yaml
+*.local.yml
+*.local.js
+.env
+.env.*
+
+# Runtime caches & logs
+node_modules/
+rulesets/
+proxy-providers/
+*.log

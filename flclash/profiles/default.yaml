@@ -1,0 +1,510 @@
+# ==============================================================================
+# FlClash (Mihomo) 日常主力版 (Default) 配置模板（自动生成自 shared/，请勿手动编辑）
+# 版本定位：手机与日常首选：7 个可见场景组（含谷歌/微软/苹果）+ 核心地区节点池，兼顾分流控制与 iOS 内存
+# 订阅链接通过 `scripts/substore-inject.js` 注入（建议 #target=ClashMeta）
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Sub-Store 聚合订阅源（全配置唯一替换位）
+# ------------------------------------------------------------------------------
+proxy-providers:
+  AllNodes:
+    type: http
+    url: '__SUB_STORE_URL__'
+    path: ./proxy-providers/all-nodes.yaml
+    interval: 43200
+    exclude-filter: '(?i)剩余|流量|到期|过期|重置|官网|失联|防失联|群组|频道|通知|套餐|续费|Expire|Traffic|Reset|Remain'
+    health-check:
+      enable: true
+      url: http://www.gstatic.com/generate_204
+      expected-status: 204
+      interval: 1800
+      timeout: 5000
+      lazy: true
+
+# ------------------------------------------------------------------------------
+# 全局设置
+# ------------------------------------------------------------------------------
+mixed-port: 7890
+allow-lan: false
+bind-address: '*'
+mode: rule
+log-level: warning
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict
+keep-alive-idle: 120
+keep-alive-interval: 15
+# 使用轻量 .mrs 规则集，无需下载 geoip.dat / geosite.dat
+geodata-mode: false
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  override-destination: true
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443, 8443]
+  skip-domain:
+    - Mijia Cloud
+    - '+.push.apple.com'
+
+tun:
+  enable: false
+  stack: mixed
+  dns-hijack:
+    - 'any:53'
+    - 'tcp://any:53'
+  auto-route: true
+  auto-detect-interface: true
+
+# 钉住阿里 DoH Anycast IP；doh.pub 交由 default-nameserver 动态解析
+hosts:
+  dns.alidns.com:
+    - 223.5.5.5
+    - 223.6.6.6
+
+# ------------------------------------------------------------------------------
+# DNS（国内外分流 + 防泄漏 + 防循环依赖）
+# ------------------------------------------------------------------------------
+dns:
+  enable: true
+  cache-algorithm: arc
+  ipv6: false
+  listen: 0.0.0.0:1053
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+    - '*.arpa'
+    - '*.localdomain'
+    - '*.localhost'
+    - localhost
+    - captive.apple.com
+    - connectivitycheck.gstatic.com
+    - '+.msftconnecttest.com'
+    - '+.msftncsi.com'
+    - '+.push.apple.com'
+    - 'time.*.com'
+    - 'time.*.apple.com'
+    - 'ntp.*.com'
+    - '+.pool.ntp.org'
+    - '+.stun.*.*'
+    - '+.stun.*.*.*'
+  use-hosts: true
+  use-system-hosts: true
+  respect-rules: true
+
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+  proxy-server-nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+
+  direct-nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+
+  # 默认海外加密 DNS（配合 respect-rules 经代理查询）
+  nameserver:
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+
+  nameserver-policy:
+    # Wi-Fi 认证页与内网走系统 DNS
+    'captive.apple.com,connectivitycheck.gstatic.com,www.msftconnecttest.com,www.msftncsi.com':
+      - system
+    '*.local,*.lan,*.arpa,localhost':
+      - system
+    'rule-set:private_domain':
+      - system
+    # Apple Intelligence / 开发域名用精确键置顶（优先级高于下方 rule-set）
+    'apple-relay.apple.com,apple-relay.mask.apple-dns.net,gspe1-ssl.ls.apple.com,guzzoni.apple.com,smoot.apple.com,apple-relay.cloudflare.com,apple-relay.fastly-edge.com,cp4.cloudflare.com':
+      - https://1.1.1.1/dns-query
+      - https://8.8.8.8/dns-query
+    'testflight.apple.com,developer.apple.com,devimages-cdn.apple.com,devstreaming-cdn.apple.com':
+      - https://1.1.1.1/dns-query
+      - https://8.8.8.8/dns-query
+    # Apple 与国内域名走国内加密 DoH
+    'rule-set:apple_cdn,apple_cn,apple_services,cn_domain':
+      - https://dns.alidns.com/dns-query
+      - https://doh.pub/dns-query
+
+# ------------------------------------------------------------------------------
+# 策略组
+# ------------------------------------------------------------------------------
+x-region-group: &region_urltest
+  type: url-test
+  use:
+    - AllNodes
+  url: http://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 1800
+  tolerance: 100
+  timeout: 5000
+  lazy: true
+
+proxy-groups:
+  # 主路由总开关
+  - name: 节点选择
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Global.png
+    proxies:
+      - 自动选择
+      - 香港节点
+      - 日本节点
+      - 新加坡节点
+      - 美国节点
+      - 精选节点
+      - 所有节点
+      - DIRECT
+
+  # 自动测速（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）
+  - name: 自动选择
+    type: url-test
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Auto.png
+    use:
+      - AllNodes
+    exclude-filter: '(?i)✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$)'
+    url: http://www.gstatic.com/generate_204
+    expected-status: 204
+    interval: 600
+    tolerance: 100
+    timeout: 5000
+    lazy: true
+
+  # 精选分组（独立匹配含 ✨ 标记的订阅节点，fallback 避免频繁切 IP 触发 AI 风控）
+  - name: 精选节点
+    type: fallback
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png
+    use:
+      - AllNodes
+    filter: '✨'
+    url: http://www.gstatic.com/generate_204
+    expected-status: 204
+    interval: 600
+    timeout: 5000
+    lazy: true
+
+  # 地区自动分组（纯 Go RE2 正则）
+  - name: 香港节点
+    <<: *region_urltest
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png
+    filter: '(?i)香港|深港|沪港|广港|粤港|🇭🇰|(^|[^A-Za-z])(HK|HKG|Hong\s?Kong)([^A-Za-z]|$)'
+    exclude-filter: '✨'
+
+  - name: 日本节点
+    <<: *region_urltest
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/JP.png
+    filter: '(?i)日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(^|[^A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)([^A-Za-z]|$)'
+    exclude-filter: '✨'
+
+  - name: 新加坡节点
+    <<: *region_urltest
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/SG.png
+    filter: '(?i)新加坡|狮城|獅城|广新|深新|🇸🇬|(^|[^A-Za-z])(SG|SGP|Singapore)([^A-Za-z]|$)'
+    exclude-filter: '✨'
+
+  - name: 美国节点
+    <<: *region_urltest
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/US.png
+    filter: '(?i)美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(^|[^A-Za-z])(US|USA|United\s?States|America|Los\s?Angeles|San\s?Jose|Seattle|Silicon|Dallas|New\s?York)([^A-Za-z]|$)'
+    exclude-filter: '✨'
+
+  # 场景分流组
+  - name: AI 服务
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/OpenAI.png
+    proxies:
+      - 精选节点
+      - 美国节点
+      - 日本节点
+      - 新加坡节点
+      - 节点选择
+      - 所有节点
+
+  - name: 国际媒体
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Streaming.png
+    proxies:
+      - 新加坡节点
+      - 日本节点
+      - 香港节点
+      - 美国节点
+      - 节点选择
+      - 自动选择
+
+  - name: 谷歌服务
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Google.png
+    proxies:
+      - 节点选择
+      - 自动选择
+      - 香港节点
+      - 日本节点
+      - 新加坡节点
+      - 美国节点
+      - 精选节点
+      - 所有节点
+
+  - name: 微软服务
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Microsoft.png
+    proxies:
+      - DIRECT
+      - 节点选择
+      - 自动选择
+      - 香港节点
+      - 日本节点
+      - 新加坡节点
+      - 美国节点
+
+  - name: 苹果服务
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Apple.png
+    proxies:
+      - DIRECT
+      - 节点选择
+      - 香港节点
+      - 美国节点
+
+  - name: 漏网之鱼
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Final.png
+    proxies:
+      - 节点选择
+      - 全球直连
+
+  # 全量节点源（置底与 Egern 对齐）
+  - name: 所有节点
+    type: select
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/airport.png
+    use:
+      - AllNodes
+
+  # 隐藏系统组（分流规则照常生效，不占用代理页卡片）
+  - name: 全球直连
+    type: select
+    hidden: true
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/China.png
+    proxies:
+      - DIRECT
+      - 节点选择
+
+  - name: 广告拦截
+    type: select
+    hidden: true
+    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Adblock.png
+    proxies:
+      - REJECT-DROP
+      - REJECT
+      - DIRECT
+
+# ------------------------------------------------------------------------------
+# 规则提供者（MetaCubeX .mrs jsDelivr CDN + Sukka 官方 CDN，经 节点选择 拉取）
+# ------------------------------------------------------------------------------
+x-rule-anchors:
+  mrs_domain: &mrs_domain
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    proxy: 节点选择
+  mrs_ipcidr: &mrs_ipcidr
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    proxy: 节点选择
+  sukka_classical: &sukka_classical
+    type: http
+    behavior: classical
+    format: text
+    interval: 43200
+    proxy: 节点选择
+  sukka_domain: &sukka_domain
+    type: http
+    behavior: domain
+    format: text
+    interval: 43200
+    proxy: 节点选择
+
+rule-providers:
+  # 自定义规则集占位（添加规则到 rules/*.list 后按需取消注释，并与下方 rules 同步启用）
+  # custom_reject:
+  #   <<: *sukka_classical
+  #   url: https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/rules/reject.list
+  #   path: ./rulesets/custom_reject.list
+  # custom_direct:
+  #   <<: *sukka_classical
+  #   url: https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/rules/direct.list
+  #   path: ./rulesets/custom_direct.list
+  # custom_proxy:
+  #   <<: *sukka_classical
+  #   url: https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/rules/proxy.list
+  #   path: ./rulesets/custom_proxy.list
+
+  private_domain:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/private.mrs
+    path: ./rulesets/private_domain.mrs
+  private_ip:
+    <<: *mrs_ipcidr
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/private.mrs
+    path: ./rulesets/private_ip.mrs
+  adblock:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ads-all.mrs
+    path: ./rulesets/adblock.mrs
+  ai:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/ai.txt
+    path: ./rulesets/ai.txt
+  ai_meta:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ai-!cn.mrs
+    path: ./rulesets/ai_meta.mrs
+  apple_intelligence:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/apple_intelligence.txt
+    path: ./rulesets/apple_intelligence.txt
+  telegram_domain:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/telegram.mrs
+    path: ./rulesets/telegram_domain.mrs
+  telegram_ip:
+    <<: *mrs_ipcidr
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/telegram.mrs
+    path: ./rulesets/telegram_ip.mrs
+  streaming:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/stream.txt
+    path: ./rulesets/streaming.txt
+  google_domain:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/google.mrs
+    path: ./rulesets/google_domain.mrs
+  google_ip:
+    <<: *mrs_ipcidr
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/google.mrs
+    path: ./rulesets/google_ip.mrs
+  microsoft:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/microsoft.mrs
+    path: ./rulesets/microsoft.mrs
+  apple_cdn:
+    <<: *sukka_domain
+    url: https://ruleset.skk.moe/Clash/domainset/apple_cdn.txt
+    path: ./rulesets/apple_cdn.txt
+  apple_cn:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/apple_cn.txt
+    path: ./rulesets/apple_cn.txt
+  apple_services:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/apple_services.txt
+    path: ./rulesets/apple_services.txt
+  proxy_domain:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.mrs
+    path: ./rulesets/proxy_domain.mrs
+  cn_domain:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs
+    path: ./rulesets/cn_domain.mrs
+  cn_ip:
+    <<: *mrs_ipcidr
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.mrs
+    path: ./rulesets/cn_ip.mrs
+
+# ------------------------------------------------------------------------------
+# 分流规则
+# ------------------------------------------------------------------------------
+rules:
+  # DNS 上游路由保障（国内 DoH/UDP 直连，海外 DoH 走代理）
+  - DOMAIN,dns.alidns.com,DIRECT
+  - DOMAIN,doh.pub,DIRECT
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - IP-CIDR,119.29.29.29/32,DIRECT,no-resolve
+  - IP-CIDR,1.1.1.1/32,节点选择,no-resolve
+  - IP-CIDR,8.8.8.8/32,节点选择,no-resolve
+
+  # 自定义规则占位（按需取消注释）
+  # - DOMAIN,sub-store.yourdomain.com,DIRECT
+  # - RULE-SET,custom_reject,广告拦截
+  # - RULE-SET,custom_direct,全球直连
+  # - RULE-SET,custom_proxy,节点选择
+
+  # 局域网与 Wi-Fi 认证页
+  - DOMAIN,captive.apple.com,DIRECT
+  - DOMAIN,connectivitycheck.gstatic.com,DIRECT
+  - DOMAIN,www.msftconnecttest.com,DIRECT
+  - DOMAIN,www.msftncsi.com,DIRECT
+  - RULE-SET,private_domain,DIRECT
+  - RULE-SET,private_ip,DIRECT,no-resolve
+
+  # 广告拦截与海外 QUIC (UDP 443) 静默阻断（放行国内 QUIC，避免提前触发 GEOIP DNS 解析）
+  - RULE-SET,adblock,广告拦截
+  - AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((RULE-SET,cn_domain)))),REJECT-DROP
+
+  # AI 服务（置于 Google / Microsoft / Apple / Proxy 之前）
+  - RULE-SET,ai,AI 服务
+  - RULE-SET,ai_meta,AI 服务
+  - RULE-SET,apple_intelligence,AI 服务
+  - DOMAIN-SUFFIX,ai.dev,AI 服务
+  - DOMAIN-SUFFIX,lmarena.ai,AI 服务
+  - DOMAIN-SUFFIX,augmentcode.com,AI 服务
+  - DOMAIN-SUFFIX,v0.dev,AI 服务
+  - DOMAIN-SUFFIX,v0.app,AI 服务
+
+  # Telegram（归入主节点组，保留 IP 段规则）
+  - RULE-SET,telegram_domain,节点选择
+  - RULE-SET,telegram_ip,节点选择,no-resolve
+
+  # 国际流媒体（置于 Google 之前，确保 YouTube 命中媒体组）
+  - RULE-SET,streaming,国际媒体
+
+  # 谷歌 / 微软（微软默认直连，Copilot 已由上方 AI 服务优先分流）
+  - RULE-SET,google_domain,谷歌服务
+  - RULE-SET,google_ip,谷歌服务,no-resolve
+  - RULE-SET,microsoft,微软服务
+
+  # 苹果服务（TestFlight/Developer 前置走代理，国内 CDN/大陆服务直连）
+  - DOMAIN-SUFFIX,testflight.apple.com,节点选择
+  - DOMAIN-SUFFIX,developer.apple.com,节点选择
+  - DOMAIN-SUFFIX,devimages-cdn.apple.com,节点选择
+  - DOMAIN-SUFFIX,devstreaming-cdn.apple.com,节点选择
+  - RULE-SET,apple_cdn,DIRECT
+  - RULE-SET,apple_cn,DIRECT
+  - RULE-SET,apple_services,苹果服务
+
+  # 海外通用代理
+  - RULE-SET,proxy_domain,节点选择
+
+  # 国内直连（cn_ip 不设 no-resolve，经走代理的 nameserver 解析后兜底未收录国内站）
+  - RULE-SET,cn_domain,全球直连
+  - DOMAIN-SUFFIX,jianying.com,全球直连
+  - DOMAIN-SUFFIX,123684.com,全球直连
+  - DOMAIN-SUFFIX,poizon.com,全球直连
+  - DOMAIN-SUFFIX,qunar.com,全球直连
+  - DOMAIN-SUFFIX,cn,全球直连
+  - RULE-SET,cn_ip,全球直连
+
+  # 兜底
+  - MATCH,漏网之鱼

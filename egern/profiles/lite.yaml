@@ -1,0 +1,490 @@
+# ==============================================================================
+# Egern 精简版 (Lite) 主配置（自动生成自 shared/，请勿手动编辑）
+# 版本定位：极简低内存：4 个可见场景组 + 核心地区组，规则层自动直连微软与 Apple 国内
+# 在 Egern「工具 -> 下载配置」导入后，到「策略组 -> 所有节点」填入订阅，或用 `scripts/substore-inject.js#target=Egern` 注入
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 全局设置
+# ------------------------------------------------------------------------------
+ipv6: false
+vif_only: false
+close_connections_on_policy_change: true
+default_subscription_group: 所有节点
+
+hijack_dns:
+  - '*'
+
+# Fake-IP 放行：内网、公共 Wi-Fi 认证页与 Apple 推送
+real_ip_domains:
+  - '*.local'
+  - '*.lan'
+  - '*.home.arpa'
+  - captive.apple.com
+  - '*.push.apple.com'
+  - 'time.*.apple.com'
+  - '*.pool.ntp.org'
+  - '*.stun.*.*'
+  - '*.stun.*.*.*'
+
+bypass_tunnel_proxy:
+  - '*.local'
+  - localhost
+  - 127.0.0.0/8
+  - 10.0.0.0/8
+  - 172.16.0.0/12
+  - 192.168.0.0/16
+  - 100.64.0.0/10
+  - 224.0.0.0/4
+  - fe80::/10
+
+# 仅含 CN + 私有网段（~228 KB），控制 iOS NE 内存；ASN 使用内置库
+geoip_db_url: https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/Country-only-cn-private.mmdb
+
+proxy_latency_test_url: http://www.gstatic.com/generate_204
+direct_latency_test_url: http://wifi.vivo.com.cn/generate_204
+
+# ------------------------------------------------------------------------------
+# DNS（国内外分流 + 防泄漏 + 防循环依赖）
+# ------------------------------------------------------------------------------
+dns:
+  bootstrap:
+    - 223.5.5.5
+    - 119.29.29.29
+    - system
+
+  # 代理节点域名专用（强制直连，避免 DNS <-> 代理死循环）
+  proxy_nameservers:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+
+  upstreams:
+    China:
+      - https://dns.alidns.com/dns-query
+      - https://doh.pub/dns-query
+    Global:
+      - https://1.1.1.1/dns-query
+      - https://8.8.8.8/dns-query
+
+  # 钉住阿里 DoH Anycast IP；doh.pub 交由 bootstrap 动态解析
+  hosts:
+    dns.alidns.com:
+      - 223.5.5.5
+      - 223.6.6.6
+
+  forward:
+    # 内网与 Wi-Fi 认证页（登录前外网 DoH 不可达，必须走系统 DNS）
+    - domain_suffix:
+        match: local
+        value: system
+    - domain_suffix:
+        match: lan
+        value: system
+    - domain_suffix:
+        match: arpa
+        value: system
+    - domain:
+        match: localhost
+        value: system
+    - domain:
+        match: captive.apple.com
+        value: system
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/lan.conf
+        value: system
+        update_interval: 43200
+
+    # Apple Intelligence / 开发 / TestFlight 前置走海外 DNS
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/apple_intelligence.conf
+        value: Global
+        update_interval: 43200
+    - domain_suffix:
+        match: testflight.apple.com
+        value: Global
+    - domain_suffix:
+        match: developer.apple.com
+        value: Global
+    - domain_suffix:
+        match: devimages-cdn.apple.com
+        value: Global
+    - domain_suffix:
+        match: devstreaming-cdn.apple.com
+        value: Global
+
+    # Apple 与国内域名走国内加密 DNS
+    - proxy_rule_set:
+        match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/apple-cn.list
+        value: China
+        update_interval: 86400
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/apple_cn.conf
+        value: China
+        update_interval: 43200
+    - domain_suffix:
+        match: mzstatic.com
+        value: China
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/microsoft_cdn.conf
+        value: China
+        update_interval: 43200
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/domestic.conf
+        value: China
+        update_interval: 43200
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/domestic_cdn.conf
+        value: China
+        update_interval: 43200
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/direct.conf
+        value: China
+        update_interval: 43200
+    - proxy_rule_set:
+        match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/geolocation-cn.list
+        value: China
+        update_interval: 86400
+    - domain_suffix:
+        match: jianying.com
+        value: China
+    - domain_suffix:
+        match: 123684.com
+        value: China
+    - domain_suffix:
+        match: poizon.com
+        value: China
+    - domain_suffix:
+        match: qunar.com
+        value: China
+    - domain_suffix:
+        match: cn
+        value: China
+
+    # 其余全部经代理走加密 Global DNS
+    - domain_wildcard:
+        match: '*'
+        value: Global
+
+# ------------------------------------------------------------------------------
+# 策略组
+# ------------------------------------------------------------------------------
+policy_groups:
+  # 主路由总开关
+  - select:
+      name: 节点选择
+      policies:
+        - 自动选择
+        - 香港节点
+        - 日本节点
+        - 新加坡节点
+        - 美国节点
+        - 精选节点
+        - 所有节点
+        - DIRECT
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Global.png
+
+  # 智能选优（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）
+  - smart:
+      name: 自动选择
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*$'
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Auto.png
+
+  # 精选分组（独立匹配含 ✨ 标记的订阅节点，fallback 避免频繁切 IP 触发 AI 风控）
+  - fallback:
+      name: 精选节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '✨'
+      interval: 600
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png
+
+  # 地区自动分组
+  - auto_test:
+      name: 香港节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*✨).*(香港|深港|沪港|广港|粤港|🇭🇰|(?<![A-Za-z])(HK|HKG|Hong\s?Kong)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png
+
+  - auto_test:
+      name: 日本节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*✨).*(日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(?<![A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/JP.png
+
+  - auto_test:
+      name: 新加坡节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*✨).*(新加坡|狮城|獅城|广新|深新|🇸🇬|(?<![A-Za-z])(SG|SGP|Singapore)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/SG.png
+
+  - auto_test:
+      name: 美国节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*✨).*(美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(?<![A-Za-z])(US|USA|United\s?States|America|Los\s?Angeles|San\s?Jose|Seattle|Silicon|Dallas|New\s?York)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/US.png
+
+  # 场景分流组
+  - select:
+      name: AI 服务
+      policies:
+        - 精选节点
+        - 美国节点
+        - 日本节点
+        - 新加坡节点
+        - 节点选择
+        - 所有节点
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/OpenAI.png
+
+  - select:
+      name: 国际媒体
+      policies:
+        - 新加坡节点
+        - 日本节点
+        - 香港节点
+        - 美国节点
+        - 节点选择
+        - 自动选择
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Streaming.png
+
+  - select:
+      name: 漏网之鱼
+      policies:
+        - 节点选择
+        - 全球直连
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Final.png
+
+  # 订阅源（在 Egern「策略组 -> 所有节点」填入订阅，或用 Sub-Store 注入，置底与 FlClash 对齐）
+  - select:
+      name: 所有节点
+      urls: []
+      filter: '(?i)^(?!.*(剩余|流量|到期|过期|重置|官网|失联|防失联|群组|频道|通知|套餐|续费|Expire|Traffic|Reset|Remain)).*$'
+      update_interval: 43200
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/airport.png
+      hidden: false
+
+  # 隐藏系统组（分流规则照常生效，不占用代理页卡片）
+  - select:
+      name: 全球直连
+      hidden: true
+      policies:
+        - DIRECT
+        - 节点选择
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/China.png
+
+  - select:
+      name: 广告拦截
+      hidden: true
+      policies:
+        - REJECT
+        - DIRECT
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Adblock.png
+
+# ------------------------------------------------------------------------------
+# 分流规则
+# ------------------------------------------------------------------------------
+rules:
+  # DNS 上游路由保障（国内 DoH/UDP 直连，海外 DoH 走代理）
+  - domain:
+      match: dns.alidns.com
+      policy: DIRECT
+  - domain:
+      match: doh.pub
+      policy: DIRECT
+  - ip_cidr:
+      match: 223.5.5.5/32
+      policy: DIRECT
+      no_resolve: true
+  - ip_cidr:
+      match: 223.6.6.6/32
+      policy: DIRECT
+      no_resolve: true
+  - ip_cidr:
+      match: 119.29.29.29/32
+      policy: DIRECT
+      no_resolve: true
+  - ip_cidr:
+      match: 1.1.1.1/32
+      policy: 节点选择
+      no_resolve: true
+  - ip_cidr:
+      match: 8.8.8.8/32
+      policy: 节点选择
+      no_resolve: true
+
+  # 自定义规则占位（按需取消注释）
+  # - domain:
+  #     match: sub-store.yourdomain.com
+  #     policy: DIRECT
+  # - rule_set:
+  #     match: https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/rules/reject.list
+  #     policy: 广告拦截
+  #     update_interval: 86400
+  # - rule_set:
+  #     match: https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/rules/direct.list
+  #     policy: 全球直连
+  #     update_interval: 86400
+  # - rule_set:
+  #     match: https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/rules/proxy.list
+  #     policy: 节点选择
+  #     update_interval: 86400
+
+  # 局域网与 Wi-Fi 认证页（内网 IP 段已由 bypass_tunnel_proxy 放行）
+  - domain:
+      match: captive.apple.com
+      policy: DIRECT
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/lan.conf
+      policy: DIRECT
+      update_interval: 43200
+
+  # 广告拦截（MetaCubeX 精简根域 + Sukka 行为拦截，合计 ~40 KB）
+  - rule_set:
+      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-ads-all.list
+      policy: 广告拦截
+      update_interval: 86400
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/reject.conf
+      policy: 广告拦截
+      update_interval: 43200
+
+  # AI 服务
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/ai.conf
+      policy: AI 服务
+      update_interval: 43200
+  - rule_set:
+      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-ai-!cn.list
+      policy: AI 服务
+      update_interval: 86400
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/apple_intelligence.conf
+      policy: AI 服务
+      update_interval: 43200
+  - domain_suffix:
+      match: ai.dev
+      policy: AI 服务
+  - domain_suffix:
+      match: lmarena.ai
+      policy: AI 服务
+  - domain_suffix:
+      match: augmentcode.com
+      policy: AI 服务
+  - domain_suffix:
+      match: v0.dev
+      policy: AI 服务
+  - domain_suffix:
+      match: v0.app
+      policy: AI 服务
+
+  # Telegram（归入主节点组，保留带 no-resolve 的 IP 段规则）
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/telegram.conf
+      policy: 节点选择
+      update_interval: 43200
+  - rule_set:
+      match: https://ruleset.skk.moe/List/ip/telegram.conf
+      policy: 节点选择
+      update_interval: 43200
+
+  # 国际流媒体（Sukka 轻量流媒体规则集）
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/stream.conf
+      policy: 国际媒体
+      update_interval: 43200
+
+  # 微软服务直连（规则层防代理耗流量，Copilot 已由上方 AI 服务优先分流）
+  - rule_set:
+      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/microsoft.list
+      policy: DIRECT
+      update_interval: 86400
+
+  # Apple（TestFlight/Developer 走代理，大陆服务与 CDN 直连）
+  - domain_suffix:
+      match: testflight.apple.com
+      policy: 节点选择
+  - domain_suffix:
+      match: developer.apple.com
+      policy: 节点选择
+  - domain_suffix:
+      match: devimages-cdn.apple.com
+      policy: 节点选择
+  - domain_suffix:
+      match: devstreaming-cdn.apple.com
+      policy: 节点选择
+  - rule_set:
+      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/apple-cn.list
+      policy: DIRECT
+      update_interval: 86400
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/apple_cn.conf
+      policy: DIRECT
+      update_interval: 43200
+  - domain_suffix:
+      match: mzstatic.com
+      policy: DIRECT
+
+  # 国内直连（Sukka 国内列表 + MetaCubeX geolocation-cn，省去海外大列表与巨型 cn.list；GeoIP 保持 no_resolve 控 iOS 内存）
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/domestic.conf
+      policy: 全球直连
+      update_interval: 43200
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/domestic_cdn.conf
+      policy: 全球直连
+      update_interval: 43200
+  - rule_set:
+      match: https://ruleset.skk.moe/List/non_ip/direct.conf
+      policy: 全球直连
+      update_interval: 43200
+  - rule_set:
+      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/geolocation-cn.list
+      policy: 全球直连
+      update_interval: 86400
+  - domain_suffix:
+      match: jianying.com
+      policy: 全球直连
+  - domain_suffix:
+      match: 123684.com
+      policy: 全球直连
+  - domain_suffix:
+      match: poizon.com
+      policy: 全球直连
+  - domain_suffix:
+      match: qunar.com
+      policy: 全球直连
+  - domain_suffix:
+      match: cn
+      policy: 全球直连
+  - geoip:
+      match: CN
+      policy: 全球直连
+      no_resolve: true
+
+  # 兜底
+  - default:
+      policy: 漏网之鱼
