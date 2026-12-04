@@ -152,7 +152,7 @@ export const EDITIONS = [
           ],
         },
         {
-          comment: '广告拦截与海外 QUIC (UDP 443) 静默阻断（放行国内 QUIC，避免提前触发 GEOIP DNS 解析）',
+          comment: '广告拦截（海外 QUIC 阻断默认关闭；FlClash 覆写脚本可按需开启）',
           rules: [
             { type: 'rule_set', match: 'adblock', policy: '广告拦截' },
             { type: 'quic_block' },
@@ -530,7 +530,7 @@ export const EDITIONS = [
           ],
         },
         {
-          comment: '广告拦截与海外 QUIC (UDP 443) 静默阻断（放行国内 QUIC，避免提前触发 GEOIP DNS 解析）',
+          comment: '广告拦截（海外 QUIC 阻断默认关闭；FlClash 覆写脚本可按需开启）',
           rules: [
             { type: 'rule_set', match: 'adblock', policy: '广告拦截' },
             { type: 'quic_block' },
@@ -847,7 +847,7 @@ export const EDITIONS = [
           ],
         },
         {
-          comment: '广告拦截与海外 QUIC (UDP 443) 静默阻断（放行国内 QUIC，避免提前触发 GEOIP DNS 解析）',
+          comment: '广告拦截（海外 QUIC 阻断默认关闭；FlClash 覆写脚本可按需开启）',
           rules: [
             { type: 'rule_set', match: 'adblock', policy: '广告拦截' },
             { type: 'quic_block' },

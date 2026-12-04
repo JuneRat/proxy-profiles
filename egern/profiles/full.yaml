@@ -216,8 +216,8 @@ policy_groups:
       timeout: 5
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Available.png
 
-  # 精选分组（独立匹配含 ✨ 标记的订阅节点，手动选择固定线路，防跳 IP 触发 AI 风控）
-  - select:
+  # 精选组（对含 ✨ 标记的候选节点自动测速选优）
+  - smart:
       name: 精选节点
       policies:
         - 所有节点

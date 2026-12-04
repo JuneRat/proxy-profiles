@@ -58,7 +58,7 @@ https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/profiles/lite.yaml
 
 **精选节点**
 
-默认归类名称含 `✨` 的节点（如自建、AI 专用或高价线路），手动固定选线，已从 `自动选择` 和各地区池排除，避免日常流量误用。使用 FlClash 覆写脚本时，若订阅中无匹配节点会自动隐藏该分组，也可通过脚本顶部 `starPattern` 自定义匹配关键字。
+默认归类名称含 `✨` 的节点（如自建、AI 专用或高价线路），精选组只在这些候选节点中自动选优，不加入「自动选择」或地区池。FlClash 使用 30 分钟间隔的 URL-Test；Egern 使用 Smart，根据延迟与运行稳定性自适应选路。两者都可能更换出口 IP；AI/金融等需要固定 IP 的场景请留意。使用 FlClash 覆写脚本时，若订阅中无匹配节点会自动隐藏该分组，也可通过脚本顶部 `starPattern` 自定义匹配关键字。
 
 **Sub-Store（可选）**
 

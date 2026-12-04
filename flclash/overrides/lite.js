@@ -22,8 +22,8 @@ const USER_OPTIONS = {
   pruneEmptyGroups: true,
   // 是否启用广告拦截规则集（设为 false 可跳过 adblock 规则集下载与拦截）
   enableAdblock: true,
-  // 静默阻断海外 QUIC (UDP 443)，放行国内 QUIC，缓解 UDP 限速与断流
-  blockOverseasQuic: true,
+  // 是否阻断未识别为国内域名的 UDP/443（QUIC）；默认关闭
+  blockOverseasQuic: false,
   // 为缺失指纹的 TLS 节点补默认 uTLS 指纹（不覆盖已有指纹；设为 '' 关闭）
   defaultFingerprint: 'chrome',
   // 过滤机场信息/流量/到期提示节点
@@ -205,9 +205,11 @@ const CONFIG_DATA = {
       "id": "star",
       "name": "精选节点",
       "kind": "pool",
-      "type": "select",
+      "type": "url-test",
       "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png",
       "poolRole": "star",
+      "interval": 1800,
+      "tolerance": 100,
       "optionalStar": true
     },
     {
@@ -672,6 +674,12 @@ function buildProxyGroups(config, hasStarNodes, starPattern, excludeInfo) {
         group.filter = starPattern;
         const ex = joinRe2Exclude([infoClause]);
         if (ex) group['exclude-filter'] = ex;
+        group.url = hc.url;
+        group['expected-status'] = hc.expectedStatus;
+        group.interval = def.interval;
+        group.tolerance = def.tolerance;
+        group.timeout = hc.timeout;
+        group.lazy = hc.lazy;
       } else if (def.poolRole === 'region') {
         group.filter = pt.regions[def.regionKey];
         const ex = joinRe2Exclude([infoClause, starClause]);

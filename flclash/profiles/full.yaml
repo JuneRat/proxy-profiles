@@ -207,13 +207,19 @@ proxy-groups:
     timeout: 5000
     lazy: true
 
-  # 精选分组（独立匹配含 ✨ 标记的订阅节点，手动选择固定线路，防跳 IP 触发 AI 风控）
+  # 精选组（对含 ✨ 标记的候选节点自动测速选优）
   - name: 精选节点
-    type: select
+    type: url-test
     icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png
     use:
       - AllNodes
     filter: '✨'
+    url: https://www.gstatic.com/generate_204
+    expected-status: 204
+    interval: 1800
+    tolerance: 100
+    timeout: 5000
+    lazy: true
 
   # 地区自动分组（纯 Go RE2 正则）
   - name: 香港节点
@@ -593,9 +599,8 @@ rules:
   - RULE-SET,private_domain,DIRECT
   - RULE-SET,private_ip,DIRECT,no-resolve
 
-  # 广告拦截与海外 QUIC (UDP 443) 静默阻断（放行国内 QUIC，避免提前触发 GEOIP DNS 解析）
+  # 广告拦截（海外 QUIC 阻断默认关闭；FlClash 覆写脚本可按需开启）
   - RULE-SET,adblock,广告拦截
-  - AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((RULE-SET,cn_domain)))),REJECT-DROP
 
   # AI 服务（置于 Google / Apple / Dev / Proxy 之前）
   - RULE-SET,ai,AI 服务

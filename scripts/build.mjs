@@ -310,7 +310,7 @@ function renderFlclashProfileYaml(edition) {
           : '  # 自动测速（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）',
       );
     } else if (groupId === 'star') {
-      push('  # 精选分组（独立匹配含 ✨ 标记的订阅节点，手动选择固定线路，防跳 IP 触发 AI 风控）');
+      push('  # 精选组（对含 ✨ 标记的候选节点自动测速选优）');
     } else if (groupId === 'hk') {
       push('  # 地区自动分组（纯 Go RE2 正则）');
     } else if (groupId === 'residential') {
@@ -394,6 +394,12 @@ function renderFlclashProfileYaml(edition) {
           '    use:',
           '      - AllNodes',
           `    filter: ${quoteYamlString(flPatterns.star)}`,
+          `    url: ${HEALTH_CHECK.proxyTestUrl}`,
+          `    expected-status: ${HEALTH_CHECK.expectedStatus}`,
+          `    interval: ${spec.interval}`,
+          `    tolerance: ${spec.tolerance}`,
+          `    timeout: ${HEALTH_CHECK.timeoutMs}`,
+          `    lazy: ${HEALTH_CHECK.lazy}`,
         );
       } else if (spec.poolRole === 'other') {
         push(
@@ -511,6 +517,8 @@ function renderFlclashProfileYaml(edition) {
       );
     } else {
       for (const rule of section.rules) {
+        // 配置模板默认不启用 QUIC 阻断；覆写脚本保留可选开关。
+        if (rule.type === 'quic_block') continue;
         push(`  - ${formatFlclashRule(rule)}`);
       }
     }
@@ -705,7 +713,7 @@ function renderEgernProfileYaml(edition) {
           : '  # 智能选优（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）',
       );
     } else if (groupId === 'star') {
-      push('  # 精选分组（独立匹配含 ✨ 标记的订阅节点，手动选择固定线路，防跳 IP 触发 AI 风控）');
+      push('  # 精选组（对含 ✨ 标记的候选节点自动测速选优）');
     } else if (groupId === 'hk') {
       push('  # 地区自动分组');
     } else if (groupId === 'residential') {
@@ -1071,8 +1079,8 @@ const USER_OPTIONS = {
   pruneEmptyGroups: true,
   // 是否启用广告拦截规则集（设为 false 可跳过 adblock 规则集下载与拦截）
   enableAdblock: true,
-  // 静默阻断海外 QUIC (UDP 443)，放行国内 QUIC，缓解 UDP 限速与断流
-  blockOverseasQuic: true,
+  // 是否阻断未识别为国内域名的 UDP/443（QUIC）；默认关闭
+  blockOverseasQuic: false,
   // 为缺失指纹的 TLS 节点补默认 uTLS 指纹（不覆盖已有指纹；设为 '' 关闭）
   defaultFingerprint: 'chrome',
   // 过滤机场信息/流量/到期提示节点
@@ -1244,6 +1252,12 @@ function buildProxyGroups(config, hasStarNodes, starPattern, excludeInfo) {
         group.filter = starPattern;
         const ex = joinRe2Exclude([infoClause]);
         if (ex) group['exclude-filter'] = ex;
+        group.url = hc.url;
+        group['expected-status'] = hc.expectedStatus;
+        group.interval = def.interval;
+        group.tolerance = def.tolerance;
+        group.timeout = hc.timeout;
+        group.lazy = hc.lazy;
       } else if (def.poolRole === 'region') {
         group.filter = pt.regions[def.regionKey];
         const ex = joinRe2Exclude([infoClause, starClause]);
@@ -1733,6 +1747,13 @@ function validateFlclashConfig(cfg, context, { isOverride = false } = {}) {
   assert(!('global-client-fingerprint' in cfg), `${context}: 不得包含已废弃的顶层 global-client-fingerprint`);
   assert(cfg['geodata-mode'] === false, `${context}: geodata-mode 必须为 false`);
 
+  if (!isOverride) {
+    assert(
+      !cfg.rules.includes(FLCLASH_BASE.quicBlockRule),
+      `${context}: FlClash 配置模板默认不得启用 QUIC 阻断`,
+    );
+  }
+
   // DNS 与 Hosts 校验
   assert(cfg.hosts && Array.isArray(cfg.hosts['dns.alidns.com']), `${context}: 缺少 hosts.dns.alidns.com 钉住 IP`);
   assert(cfg.hosts['dns.alidns.com'].includes('223.5.5.5'), `${context}: hosts.dns.alidns.com 缺少 223.5.5.5`);
@@ -2072,7 +2093,22 @@ function validateCrossPlatformParity(edition, flCfg, egCfg, egGroups) {
     }
   }
 
-  // 2. 校验精选节点置顶策略与国际媒体排序策略
+  // 2. 校验精选节点自动选优类型、参数与置顶策略
+  const starFlGroup = flGroups.find((g) => g.name === '精选节点');
+  const starEgGroup = egGroups.find((g) => g.name === '精选节点');
+  assert(
+    starFlGroup?.type === 'url-test' && starEgGroup?.type === 'smart',
+    `${ctx}: 精选节点必须在 FlClash 使用 url-test、在 Egern 使用 smart`,
+  );
+  assert(
+    starFlGroup.interval === HEALTH_CHECK.intervals.region &&
+      starFlGroup.url === HEALTH_CHECK.proxyTestUrl &&
+      starFlGroup['expected-status'] === HEALTH_CHECK.expectedStatus &&
+      !('interval' in starEgGroup) &&
+      !('tolerance' in starEgGroup) &&
+      !('timeout' in starEgGroup),
+    `${ctx}: 精选节点测速配置与 Egern smart 选优配置不符合预期`,
+  );
   const aiGroup = flGroups.find((g) => g.name === 'AI 服务');
   assert(aiGroup.proxies[0] === '精选节点', `${ctx}: AI 服务首项必须为 精选节点`);
   for (const g of flGroups) {
@@ -2249,7 +2285,14 @@ function validateOverrideScript(edition, jsSource, filename) {
   // 验证含 ✨ 时生成「精选节点」并置顶 AI 服务，且所有节点池使用 include-all: true
   const starGroup = outStar['proxy-groups'].find((g) => g.name === '精选节点');
   assert(Boolean(starGroup), `${ctx}: 含 ✨ 节点时必须生成 精选节点`);
-  assert(starGroup.type === 'select' && !('interval' in starGroup), `${ctx}: 精选节点必须为 select 手动选择组`);
+  assert(
+    starGroup.type === 'url-test' &&
+      starGroup.url === HEALTH_CHECK.proxyTestUrl &&
+      starGroup['expected-status'] === HEALTH_CHECK.expectedStatus &&
+      starGroup.interval === HEALTH_CHECK.intervals.region &&
+      starGroup.tolerance === HEALTH_CHECK.tolerance,
+    `${ctx}: 精选节点必须按延迟自动测速选优`,
+  );
   const aiGroupStar = outStar['proxy-groups'].find((g) => g.name === 'AI 服务');
   assert(aiGroupStar.proxies[0] === '精选节点', `${ctx}: 含 ✨ 节点时 AI 服务首项必须为 精选节点`);
   for (const g of outStar['proxy-groups']) {
@@ -2257,7 +2300,18 @@ function validateOverrideScript(edition, jsSource, filename) {
       assert(g['include-all'] === true, `${ctx}: 节点池[${g.name}] 必须启用 include-all: true`);
     }
   }
-  assert(outStar.rules.includes(FLCLASH_BASE.quicBlockRule), `${ctx}: 默认必须启用海外 QUIC 静默阻断`);
+  assert(
+    !outStar.rules.includes(FLCLASH_BASE.quicBlockRule),
+    `${ctx}: 覆写脚本默认应关闭海外 QUIC 阻断`,
+  );
+  const mainQuicEnabled = runOverrideScriptInSandbox(jsSource, filename, {
+    blockOverseasQuic: true,
+  });
+  const outQuicEnabled = mainQuicEnabled(structuredClone(flatWithStar));
+  assert(
+    outQuicEnabled.rules.includes(FLCLASH_BASE.quicBlockRule),
+    `${ctx}: blockOverseasQuic=true 应可选开启 QUIC 阻断`,
+  );
 
   // 验证节点池筛选结果与 NODE_FIXTURES 完全一致
   const allPoolNames = outStar['proxy-groups'].filter((g) => g['include-all'] === true);
