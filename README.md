@@ -118,4 +118,16 @@ MIHOMO_BIN=/path/to/mihomo npm run upstream
 
 内核检查用模拟订阅加载模板及覆写结果。每周巡检会下载公开规则、GeoIP 和图标，检查 Egern 规则文本体积及常用域名的首个匹配策略。发布后可用 `npm run upstream -- --published` 复现每周巡检中的线上模块比对。未设置 `MIHOMO_BIN` 时，域名匹配检查仅覆盖 Egern。结果不包含设备上的 DNS、IP 路由和网络连通性。
 
+### 自动刷新 jsDelivr
+
+推送到 `JuneRat/proxy-profiles` 的 `main` 分支并通过配置和内核检查后，GitHub Actions 会比较整次推送前后的文件内容，只刷新有变化的 `@main` 地址。范围包括两端的 12 份产物、`rules/` 下的三份列表和两个 Sub-Store 脚本。新增和删除都会刷新，改名会检查新旧路径。只改文档或在同次推送中撤销改动时，刷新请求数为零。
+
+在 Actions 的 **Refresh changed jsDelivr files** 中可查看刷新列表。遇到限流可稍后重跑失败的任务。刷新仅影响 jsDelivr 缓存，GitHub Raw 和客户端本地缓存不受影响，Egern 仍按模块的更新周期拉取。
+
+本地运行 `npm run test:cdn` 可离线测试。用下面的命令预览最近一次提交的刷新范围，不会发送请求。
+
+```sh
+node scripts/purge-cdn.mjs "$(git rev-parse HEAD^)" "$(git rev-parse HEAD)"
+```
+
 [MIT](LICENSE)

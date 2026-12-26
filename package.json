@@ -11,6 +11,7 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
     "upstream": "node scripts/check-upstreams.mjs",
+    "test:cdn": "node --test scripts/purge-cdn.test.mjs",
     "test:concord": "node scripts/verify-mihomo.mjs --concord",
     "test:mihomo": "node scripts/verify-mihomo.mjs"
   }
