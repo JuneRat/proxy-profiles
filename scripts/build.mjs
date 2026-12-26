@@ -511,20 +511,24 @@ function renderFlclashProfileYaml(edition) {
 }
 
 // ============================================================================
-// 3. 产物生成器 B: Egern 原生 YAML（egern/profiles/<edition>.yaml）
+// 3. 产物生成器 B: Egern 本地主配置与远程 DNS / 分流模块
 // ============================================================================
 
 function renderEgernProfileYaml(edition) {
   const egPatterns = buildEgernPatterns(STAR_DEFAULT_PATTERN);
+  const ref = edition.egern.module;
+  const fallback = edition.egern.ruleSections.at(-1).rules.at(-1);
+  assert(fallback.type === 'default', `Egern [${edition.id}] 末条规则必须是 default`);
   const lines = [];
   const push = (...items) => lines.push(...items);
   const blank = () => lines.push('');
 
   push(
     '# ==============================================================================',
-    `# Egern ${edition.label} 主配置（自动生成自 shared/，请勿手动编辑）`,
+    `# Egern ${edition.label} 本地主配置（由 shared/ 生成）`,
     `# 版本定位：${edition.summary}`,
-    '# 在 Egern「工具 -> 下载配置」导入后，到「策略组 -> 所有节点」填入订阅，或用 `scripts/substore-inject.js#target=Egern` 注入',
+    '# 首次导入后，在「策略组 → 所有节点」添加订阅和本地节点。已有配置请先备份，按 README 迁移。',
+    '# 仅模块和订阅定时更新。请勿将主配置设为自动替换，也不要公开填入私人订阅后的文件。',
     '# ==============================================================================',
   );
   blank();
@@ -549,85 +553,11 @@ function renderEgernProfileYaml(edition) {
     'bypass_tunnel_proxy:',
     ...EGERN_BASE.bypass_tunnel_proxy.map((b) => `  - ${formatYamlScalar(b)}`),
     '',
-    '# 仅含 CN + 私有网段（~228 KB），控制 iOS NE 内存；ASN 使用内置库',
+    '# GeoIP 数据库仅含中国与私有网段，ASN 使用内置库',
     `geoip_db_url: ${EGERN_BASE.geoip_db_url}`,
     '',
     `proxy_latency_test_url: ${HEALTH_CHECK.proxyTestUrl}`,
     `direct_latency_test_url: ${HEALTH_CHECK.directTestUrl}`,
-  );
-  blank();
-
-  // DNS
-  push(
-    '# ------------------------------------------------------------------------------',
-    '# DNS（国内外分流 + 防泄漏 + 防循环依赖）',
-    '# ------------------------------------------------------------------------------',
-    'dns:',
-    '  bootstrap:',
-    ...DNS.bootstrapIps.map((ip) => `    - ${ip}`),
-    '    - system',
-    '',
-    '  # 代理节点域名专用（强制直连，避免 DNS <-> 代理死循环）',
-    '  proxy_nameservers:',
-    ...DNS.chinaDoH.map((u) => `    - ${u}`),
-    '',
-    '  upstreams:',
-    '    China:',
-    ...DNS.chinaDoH.map((u) => `      - ${u}`),
-    '    Global:',
-    ...DNS.globalDoH.map((u) => `      - ${u}`),
-    '',
-    '  # 钉住阿里 DoH Anycast IP；doh.pub 交由 bootstrap 动态解析',
-    '  hosts:',
-  );
-  for (const [host, ips] of Object.entries(DNS.pinnedHosts)) {
-    push(`    ${host}:`);
-    for (const ip of ips) push(`      - ${ip}`);
-  }
-  blank();
-
-  push(
-    '  forward:',
-    '    # 内网与 Wi-Fi 认证页（登录前外网 DoH 不可达，必须走系统 DNS）',
-  );
-  for (const suffix of DNS.localSuffixes) {
-    push(
-      '    - domain_suffix:',
-      `        match: ${suffix}`,
-      '        value: system',
-    );
-  }
-  for (const domain of [...DNS.localExact, ...DNS.egernCaptiveDomains]) {
-    push('    - domain:', `        match: ${domain}`, '        value: system');
-  }
-  push(
-    '    - proxy_rule_set:',
-    `        match: ${EGERN_RULESETS.lan.url}`,
-    '        value: system',
-    `        update_interval: ${EGERN_RULESETS.lan.update_interval}`,
-    '',
-  );
-  for (const [value, keys] of [['Global', edition.egern.globalDnsRuleSets], ['China', edition.egern.chinaDnsRuleSets]]) {
-    for (const key of keys) {
-      const rs = EGERN_RULESETS[key];
-      if (!rs) throw new Error(`未定义的 Egern DNS 规则集: ${key}`);
-      push(
-        '    - proxy_rule_set:',
-        `        match: ${rs.url}`,
-        `        value: ${value}`,
-        `        update_interval: ${rs.update_interval}`,
-      );
-    }
-  }
-  push(
-    '    - domain_suffix:',
-    '        match: cn',
-    '        value: China',
-    '',
-    '    # 其余全部经代理走加密 Global DNS',
-    '    - domain_wildcard:',
-    "        match: '*'",
-    '        value: Global',
   );
   blank();
 
@@ -656,7 +586,7 @@ function renderEgernProfileYaml(edition) {
     } else if (groupId === 'ai') {
       push('  # 场景分流组');
     } else if (groupId === 'all') {
-      push('  # 订阅源（在 Egern「策略组 -> 所有节点」填入订阅，或用 Sub-Store 注入，置底与 FlClash 对齐）');
+      push('  # 订阅填入 urls，本地自建节点可通过 policies 按名称引用。');
     } else if (groupId === 'direct') {
       push('  # 隐藏系统组（分流规则照常生效，不占用代理页卡片）');
     }
@@ -766,83 +696,141 @@ function renderEgernProfileYaml(edition) {
   }
   blank();
 
-  // rules
+  push(
+    '# 只从同版本模块更新 DNS 与分流规则。模块引用上面的策略组名称。',
+    'modules:',
+    `  - name: ${formatYamlScalar(ref.name)}`,
+    `    url: ${ref.url}`,
+    `    enabled: ${ref.enabled}`,
+    `    update_interval: ${ref.update_interval}`,
+    '',
+    '# 本地保留最终出口。模块未加载时没有 DNS 分流或分类规则。',
+    'rules:',
+    '  - default:',
+    `      policy: ${fallback.policy}`,
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+function renderEgernModuleYaml(edition) {
+  const lines = [];
+  const push = (...items) => lines.push(...items);
+  const blank = () => lines.push('');
+
+  push(
+    `# Egern ${edition.label} 远程模块（由 shared/ 生成）`,
+    `name: ${formatYamlScalar(edition.egern.module.name)}`,
+    `description: 与 ${edition.id}.yaml 主配置配套，仅更新 DNS 与分流规则。`,
+    '',
+  );
+
+  // DNS
   push(
     '# ------------------------------------------------------------------------------',
-    '# 分流规则',
+    '# DNS 解析与分流',
+    '# ------------------------------------------------------------------------------',
+    'dns:',
+    '  bootstrap:',
+    ...DNS.bootstrapIps.map((ip) => `    - ${ip}`),
+    '    - system',
+    '',
+    '  # 代理节点域名专用（强制直连，避免 DNS <-> 代理死循环）',
+    '  proxy_nameservers:',
+    ...DNS.chinaDoH.map((u) => `    - ${u}`),
+    '',
+    '  upstreams:',
+    '    China:',
+    ...DNS.chinaDoH.map((u) => `      - ${u}`),
+    '    Global:',
+    ...DNS.globalDoH.map((u) => `      - ${u}`),
+    '',
+    '  # 钉住阿里 DoH Anycast IP；doh.pub 交由 bootstrap 动态解析',
+    '  hosts:',
+  );
+  for (const [host, ips] of Object.entries(DNS.pinnedHosts)) {
+    push(`    ${host}:`);
+    for (const ip of ips) push(`      - ${ip}`);
+  }
+  blank();
+
+  push(
+    '  forward:',
+    '    # 内网与 Wi-Fi 认证页（登录前外网 DoH 不可达，必须走系统 DNS）',
+  );
+  for (const suffix of DNS.localSuffixes) {
+    push(
+      '    - domain_suffix:',
+      `        match: ${suffix}`,
+      '        value: system',
+    );
+  }
+  for (const domain of [...DNS.localExact, ...DNS.egernCaptiveDomains]) {
+    push('    - domain:', `        match: ${domain}`, '        value: system');
+  }
+  push(
+    '    - proxy_rule_set:',
+    `        match: ${EGERN_RULESETS.lan.url}`,
+    '        value: system',
+    `        update_interval: ${EGERN_RULESETS.lan.update_interval}`,
+    '',
+  );
+  for (const [value, keys] of [['Global', edition.egern.globalDnsRuleSets], ['China', edition.egern.chinaDnsRuleSets]]) {
+    for (const key of keys) {
+      const rs = EGERN_RULESETS[key];
+      if (!rs) throw new Error(`未定义的 Egern DNS 规则集: ${key}`);
+      push(
+        '    - proxy_rule_set:',
+        `        match: ${rs.url}`,
+        `        value: ${value}`,
+        `        update_interval: ${rs.update_interval}`,
+      );
+    }
+  }
+  push(
+    '    - domain_suffix:',
+    '        match: cn',
+    '        value: China',
+    '',
+    '    # 其余全部经代理走加密 Global DNS',
+    '    - domain_wildcard:',
+    "        match: '*'",
+    '        value: Global',
+  );
+  blank();
+
+  push(
+    '# ------------------------------------------------------------------------------',
+    '# 分流规则（最终 default 由本地主配置提供）',
     '# ------------------------------------------------------------------------------',
     'rules:',
   );
 
-  for (let sIdx = 0; sIdx < edition.egern.ruleSections.length; sIdx++) {
-    const section = edition.egern.ruleSections[sIdx];
+  for (const section of edition.egern.ruleSections) {
+    const rules = section.rules.filter((r) => r.type !== 'default');
+    if (!rules.length) continue;
+    blank();
     push(`  # ${section.comment}`);
-    if (section.customPlaceholder) {
-      push(
-        '  # - domain:',
-        '  #     match: sub-store.yourdomain.com',
-        '  #     policy: DIRECT',
-        '  # - rule_set:',
-        `  #     match: ${CUSTOM_RULE_REPO_PLACEHOLDER}/reject.list`,
-        '  #     policy: 广告拦截',
-        '  #     update_interval: 86400',
-        '  # - rule_set:',
-        `  #     match: ${CUSTOM_RULE_REPO_PLACEHOLDER}/direct.list`,
-        '  #     policy: 全球直连',
-        '  #     update_interval: 86400',
-        '  # - rule_set:',
-        `  #     match: ${CUSTOM_RULE_REPO_PLACEHOLDER}/proxy.list`,
-        '  #     policy: 节点选择',
-        '  #     update_interval: 86400',
-      );
-    } else {
-      for (const rule of section.rules) {
-        if (rule.type === 'domain') {
-          push(
-            '  - domain:',
-            `      match: ${rule.match}`,
-            `      policy: ${rule.policy}`,
-          );
-        } else if (rule.type === 'domain_suffix') {
-          push(
-            '  - domain_suffix:',
-            `      match: ${rule.match}`,
-            `      policy: ${rule.policy}`,
-          );
-        } else if (rule.type === 'ip_cidr') {
-          push(
-            '  - ip_cidr:',
-            `      match: ${rule.match}`,
-            `      policy: ${rule.policy}`,
-          );
-          if (rule.noResolve) push('      no_resolve: true');
-        } else if (rule.type === 'rule_set') {
-          const rs = EGERN_RULESETS[rule.key];
-          if (!rs) throw new Error(`未定义的 Egern 规则集: ${rule.key}`);
-          push(
-            '  - rule_set:',
-            `      match: ${rs.url}`,
-            `      policy: ${rule.policy}`,
-            `      update_interval: ${rs.update_interval}`,
-          );
-        } else if (rule.type === 'geoip') {
-          push(
-            '  - geoip:',
-            `      match: ${rule.match}`,
-            `      policy: ${rule.policy}`,
-          );
-          if (rule.noResolve) push('      no_resolve: true');
-        } else if (rule.type === 'default') {
-          push(
-            '  - default:',
-            `      policy: ${rule.policy}`,
-          );
-        } else {
-          throw new Error(`未知的 Egern 规则类型: ${rule.type}`);
-        }
+    for (const rule of rules) {
+      if (rule.type === 'rule_set') {
+        const rs = EGERN_RULESETS[rule.key];
+        if (!rs) throw new Error(`未定义的 Egern 规则集: ${rule.key}`);
+        push(
+          '  - rule_set:',
+          `      match: ${rs.url}`,
+          `      policy: ${rule.policy}`,
+          `      update_interval: ${rs.update_interval}`,
+        );
+      } else if (['domain', 'domain_suffix', 'ip_cidr', 'geoip'].includes(rule.type)) {
+        push(
+          `  - ${rule.type}:`,
+          `      match: ${rule.match}`,
+          `      policy: ${rule.policy}`,
+        );
+        if (rule.noResolve) push('      no_resolve: true');
+      } else {
+        throw new Error(`未知的 Egern 规则类型: ${rule.type}`);
       }
     }
-    if (sIdx < edition.egern.ruleSections.length - 1) blank();
   }
 
   return `${lines.join('\n')}\n`;
@@ -1792,6 +1780,47 @@ function validateFlclashConfig(cfg, context, { isOverride = false } = {}) {
   }
 }
 
+// 对主配置和模块分别设限，再按模块规则 + 本地兜底的顺序检查完整分流。
+function validateEgernPair(edition, profile, remote) {
+  const ctx = `Egern [${edition.id}]`;
+  assert(!('auto_update' in profile) && !('dns' in profile) && !('proxies' in profile),
+    `${ctx}: 主模板不得包含整份自动更新、重复 DNS 或私人节点`);
+  deepStrictEqual(profile.modules, [edition.egern.module], `${ctx}: 模块引用与版本定义不一致`);
+  const [ref] = profile.modules;
+  assert(ref.url === `https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/modules/${edition.id}.yaml` &&
+    ref.enabled === true && ref.update_interval === 86400 && ref.name === remote.name,
+    `${ctx}: 必须启用对应版本的远程模块并每日更新`);
+
+  // 不把节点、订阅、策略组或任何可执行脚本放进自动更新的模块。
+  deepStrictEqual(Object.keys(remote).sort(), ['description', 'dns', 'name', 'rules'],
+    `${ctx}: 模块只允许元信息、DNS 和规则`);
+  deepStrictEqual(profile.rules, [{ default: { policy: '节点选择' } }], `${ctx}: 应保留唯一的本地兜底`);
+  assert(remote.rules.length > 0 && !remote.rules.some((r) => 'default' in r),
+    `${ctx}: 模块不能包含兜底`);
+  const expected = edition.egern.ruleSections.flatMap((s) => s.rules);
+  const rules = [...remote.rules, ...profile.rules];
+  deepStrictEqual(
+    rules.map((r) => {
+      const [[type, body]] = Object.entries(r);
+      return [type, body.match, body.policy];
+    }),
+    expected.map((r) => [r.type, r.key ? EGERN_RULESETS[r.key].url : r.match, r.policy]),
+    `${ctx}: 分流顺序、匹配条件或目标出口发生变化`,
+  );
+  const expectedDns = [
+    ['system', ['lan']],
+    ['Global', edition.egern.globalDnsRuleSets],
+    ['China', edition.egern.chinaDnsRuleSets],
+  ].flatMap(([value, keys]) => keys.map((k) => ({
+    match: EGERN_RULESETS[k].url, value, update_interval: EGERN_RULESETS[k].update_interval,
+  })));
+  deepStrictEqual(remote.dns.forward.filter((r) => r.proxy_rule_set).map((r) => r.proxy_rule_set),
+    expectedDns, `${ctx}: DNS 分流顺序或上游不匹配`);
+  deepStrictEqual(remote.dns.forward.at(-1), { domain_wildcard: { match: '*', value: 'Global' } },
+    `${ctx}: 缺少 DNS 默认出口`);
+  return { ...profile, dns: remote.dns, rules };
+}
+
 function validateEgernConfig(cfg, context) {
   assert(cfg && typeof cfg === 'object', `${context}: 配置对象无效`);
   assert(
@@ -1857,6 +1886,8 @@ function validateEgernConfig(cfg, context) {
     `${context}: Egern「所有节点」的 urls 应为空数组 [] 以支持客户端直接 URL 导入`,
   );
 
+  assert(lastVisible.update_interval === 43200 && cfg.default_subscription_group === lastVisible.name,
+    `${context}: 订阅必须由本地「所有节点」管理并每 12 小时更新`);
   for (const g of parsedGroups) {
     const deps = [];
     if (Array.isArray(g.policies)) {
@@ -2339,25 +2370,19 @@ function validateSubstoreScripts() {
     'substore-inject.js 替换占位符或拼接 target 行为异常',
   );
 
-  // 1b. substore-inject.js（Egern 空 urls: [] 注入并验证生成合法 YAML）
-  const egernDefaultYaml = fs.readFileSync(path.join(ROOT_DIR, 'egern', 'profiles', 'default.yaml'), 'utf8');
-  const injectEgernCtx = {
-    $content: egernDefaultYaml,
-    $arguments: { url: 'https://sub.example.com/download/collection/All', target: 'Egern' },
-  };
-  vm.createContext(injectEgernCtx);
-  new vm.Script(injectSrc, { filename: 'scripts/substore-inject.js' }).runInContext(injectEgernCtx);
-  const injectedEgern = parseYamlStrict(injectEgernCtx.$content, 'egern/profiles/default.yaml (substore-injected)');
-  const injectedAllGroup = injectedEgern.policy_groups
-    .map((item) => Object.values(item)[0])
-    .find((g) => g.name === '所有节点');
-  assert(
-    injectedAllGroup &&
-      Array.isArray(injectedAllGroup.urls) &&
-      injectedAllGroup.urls.length === 1 &&
-      injectedAllGroup.urls[0] === 'https://sub.example.com/download/collection/All?target=Egern',
-    'substore-inject.js 注入 Egern urls: [] 行为异常',
-  );
+  // 1b. 三版都应只向「所有节点」注入订阅，不改变模块引用、规则或其他分组。
+  for (const { id } of EDITIONS) {
+    const file = `egern/profiles/${id}.yaml`;
+    const yaml = fs.readFileSync(path.join(ROOT_DIR, file), 'utf8');
+    const url = 'https://sub.example.com/download/collection/All';
+    const injected = { $content: yaml, $arguments: { url, target: 'Egern' } };
+    vm.runInNewContext(injectSrc, injected, { filename: 'scripts/substore-inject.js' });
+    const expected = parseYamlStrict(yaml, file);
+    const group = expected.policy_groups.find((item) => item.select?.name === '所有节点');
+    group.select.urls = [`${url}?target=Egern`];
+    deepStrictEqual(parseYamlStrict(injected.$content, `${file} (substore-injected)`), expected,
+      `${file}: Sub-Store 应仅修改本地订阅 URL`);
+  }
 
   // 2. substore-fingerprint.js
   const fpPath = path.join(ROOT_DIR, 'scripts', 'substore-fingerprint.js');
@@ -2403,6 +2428,7 @@ function main() {
   for (const edition of EDITIONS) {
     const flProfilePath = `flclash/profiles/${edition.id}.yaml`;
     const egProfilePath = `egern/profiles/${edition.id}.yaml`;
+    const egModulePath = `egern/modules/${edition.id}.yaml`;
     const flOverridePath = `flclash/overrides/${edition.id}.js`;
 
     const flProfileYaml = renderFlclashProfileYaml(edition);
@@ -2411,6 +2437,7 @@ function main() {
 
     writeOrCheckFile(flProfilePath, flProfileYaml);
     writeOrCheckFile(egProfilePath, egProfileYaml);
+    writeOrCheckFile(egModulePath, renderEgernModuleYaml(edition));
     writeOrCheckFile(flOverridePath, flOverrideJs);
 
     // 校验已落盘（或内存生成）的 YAML 语法与语义
@@ -2418,10 +2445,16 @@ function main() {
       fs.readFileSync(path.join(ROOT_DIR, flProfilePath), 'utf8'),
       flProfilePath,
     );
-    const egParsed = parseYamlStrict(
+    const egProfile = parseYamlStrict(
       fs.readFileSync(path.join(ROOT_DIR, egProfilePath), 'utf8'),
       egProfilePath,
     );
+
+    const egModule = parseYamlStrict(
+      fs.readFileSync(path.join(ROOT_DIR, egModulePath), 'utf8'),
+      egModulePath,
+    );
+    const egParsed = validateEgernPair(edition, egProfile, egModule);
 
     validateFlclashConfig(flParsed, flProfilePath, { isOverride: false });
     const egGroups = validateEgernConfig(egParsed, egProfilePath);
@@ -2435,7 +2468,7 @@ function main() {
 
     outputs.push({
       edition: edition.id,
-      files: [flOverridePath, flProfilePath, egProfilePath],
+      files: [flOverridePath, flProfilePath, egProfilePath, egModulePath],
       flGroups: flParsed['proxy-groups'].filter((g) => !g.hidden).length,
       flProviders: Object.keys(flParsed['rule-providers']).length,
       flRules: flParsed.rules.length,
@@ -2450,7 +2483,7 @@ function main() {
   console.log(`\n✅ ${modeLabel}\n`);
   for (const item of outputs) {
     console.log(
-      `  [${item.edition}] 可见策略组=${item.flGroups} (双端 1:1) | FlClash 规则集=${item.flProviders}, 规则=${item.flRules} | Egern 规则=${item.egRules}`,
+      `  [${item.edition}] 可见策略组=${item.flGroups} (双端 1:1) | FlClash 规则集=${item.flProviders}, 规则=${item.flRules} | Egern 模块规则=${item.egRules - 1} + 本地兜底=1`,
     );
     for (const f of item.files) {
       console.log(`    - ${f}`);
@@ -2461,7 +2494,8 @@ function main() {
   console.log('    2. FlClash 纯 Go RE2 正则校验（无前后瞻/反向引用/占有量词）');
   console.log('    3. 策略组 / 规则集 / DNS policy 引用完整性与无环检测');
   console.log(`    4. FlClash ↔ Egern 策略组顺序、隐藏组、${NODE_FIXTURES.length} 条节点样本筛选 100% 一致性`);
-  console.log('    5. FlClash 覆写脚本（含 ✨ / 空组裁剪 / 极端小众机场 / provider / USER_OPTIONS）与 Sub-Store 脚本行为测试\n');
+  console.log('    5. Egern 三版模块隔离、策略引用、更新周期、规则顺序和本地兜底');
+  console.log('    6. FlClash 覆写脚本（含 ✨ / 空组裁剪 / 极端小众机场 / provider / USER_OPTIONS）与 Sub-Store 脚本行为测试\n');
 }
 
 main();

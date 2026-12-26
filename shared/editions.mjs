@@ -83,7 +83,7 @@ function buildRouting(platform, groupOrder) {
     { type: 'domain_suffix', match: 'cn', policy: '全球直连' });
   // Egern 的 GeoIP 只匹配已有 IP，域名未命中时由 default 直接处理，无需再下载海外大表。
   if (fl) section('已知海外域名跳过 CN IP 查询', set('proxy_domain', policy('proxy')));
-  section('国内 IP 与兜底',
+  section(fl ? '国内 IP 与兜底' : '国内 IP',
     fl ? set('cn_ip', '全球直连') : { type: 'geoip', match: 'CN', policy: '全球直连', noResolve: true },
     { type: fl ? 'match' : 'default', policy: policy('proxy') });
 
@@ -103,6 +103,14 @@ export const EDITIONS = EDITION_SPECS.map((spec) => {
   return {
     id: spec.id, label: spec.label, ...groups,
     flclash: buildRouting('flclash', groups.groupOrder),
-    egern: buildRouting('egern', groups.groupOrder),
+    egern: {
+      ...buildRouting('egern', groups.groupOrder),
+      module: {
+        name: `代理分流 · ${spec.label}`,
+        url: `https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/modules/${spec.id}.yaml`,
+        enabled: true,
+        update_interval: 86400,
+      },
+    },
   };
 });

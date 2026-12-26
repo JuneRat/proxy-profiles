@@ -7,11 +7,13 @@
  * 2. 所有 Egern 文本规则集不含缺失 `no-resolve` 的裸 IP-CIDR 规则（防止意外触发 DNS 解析）
  * 3. 各版本 Egern 纯文本规则总体积不超过项目预算
  * 4. 用下载的真实规则核对常用域名的首个命中策略（FlClash 需 MIHOMO_BIN 解码 MRS）
+ * 5. 使用 --published 时，核对各版本 Egern 主配置实际引用的线上模块与本地产物
  *
  * 用法：
- *   node scripts/check-upstreams.mjs
+ *   node scripts/check-upstreams.mjs [--published]
  */
 
+import { readFileSync } from 'node:fs';
 import { EGERN_BASE, ICONS } from '../shared/common.mjs';
 import { EGERN_RULESETS, FLCLASH_RULE_PROVIDERS } from '../shared/rulesets.mjs';
 import { EDITIONS } from '../shared/editions.mjs';
@@ -179,6 +181,24 @@ async function main() {
       );
     }
     editionReports.push({ id: edition.id, count: keys.length, totalKb, totalRules, budget });
+  }
+
+  // 未发布的分支不能用 main 的 CDN 缓存做一致性检查。
+  if (process.argv.includes('--published')) {
+    await runPool(EDITIONS, async ({ id, egern }) => {
+      const { url } = egern.module;
+      try {
+        const { buf } = await fetchWithRetry(url);
+        const expected = readFileSync(new URL(`../egern/modules/${id}.yaml`, import.meta.url));
+        if (!buf.equals(expected)) {
+          failures.push(`Egern [${id}] 线上模块与本地产物不同，请检查发布版本与 CDN 缓存 ${url}`);
+        } else {
+          console.log(`  Egern [${id}] 线上模块与本地产物一致`);
+        }
+      } catch (err) {
+        failures.push(`Egern [${id}] 模块检查失败 ${url} -> ${err.message}`);
+      }
+    });
   }
 
   // 输出巡检摘要

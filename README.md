@@ -48,7 +48,11 @@ https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/flclash/overrides/lite.j
 
 ### Egern
 
-在「工具 → 下载配置」导入对应链接，再到「策略组 → 所有节点」填入订阅地址。可在 [Egern 策略组文档](https://egernapp.com/zh-CN/docs/configuration/policy_groups/) 查看 Smart 和节点筛选的设置。
+**首次使用只导入下面的一份主配置。** 已经添加过订阅或节点的用户，请先看[旧版迁移](#旧版迁移)。
+
+1. 在「工具 → … → 下载配置」粘贴对应版本的链接。主配置会自动引用同版本模块。
+2. 到「工具 → 策略组 → 所有节点」添加订阅 URL 并保存。使用 Sub-Store 时，选择 Egern 格式的组合订阅（`target=Egern`）。独立订阅可继续添加到 `urls`，本地自建节点可通过 `policies` 按名称加入。详见 [Egern 策略组文档](https://egernapp.com/zh-CN/docs/configuration/policy_groups/)。
+3. 在「工具 → 模块」确认同版本的「代理分流」已启用并加载成功。模块首次下载失败时，主配置仅有「节点选择」兜底，分类分流、广告过滤和模块中的 DNS 设置尚未生效。
 
 `default`
 
@@ -68,6 +72,27 @@ https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/profiles/full.yaml
 https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/profiles/lite.yaml
 ```
 
+#### 更新范围
+
+| 内容 | 位置 | 更新方式 |
+| :--- | :--- | :--- |
+| 自建节点、订阅地址、策略组、筛选条件、基础设置与最终兜底 | 本地主配置 | 由用户维护，模板没有配置 `auto_update` |
+| 订阅返回的节点 | 「所有节点」 | 每 12 小时检查 |
+| DNS 解析与分流、广告过滤、规则顺序 | [Lite 模块](egern/modules/lite.yaml) / [Default 模块](egern/modules/default.yaml) / [Full 模块](egern/modules/full.yaml) | 每 24 小时检查 |
+| 第三方规则集 | MetaCubeX、Sukka | 每 12 或 24 小时检查 |
+
+日常更新由 [Egern 远程模块](https://egernapp.com/zh-CN/docs/configuration/modules/) 完成。不要将 `egern/modules/` 下的文件作为主配置导入，也不要开启整份主配置的自动替换。保留模板中的策略组名称，包括隐藏组，以便远程规则能找到出口。将来若要更换版本或更新策略组结构，请单独迁移本地设置。
+
+#### 旧版迁移
+
+旧版单文件不会自动切换到模块。**先导出本地备份，保留原配置，避免直接用空模板覆盖自己的订阅。** 备份含有私人信息，请勿上传仓库。
+
+从上版 6 / 10 / 18 组的同名模板迁移时，可在本地副本中完成以下操作。
+
+1. 保留自己的 `proxies`、`policy_groups`（含「所有节点」的 `urls` 和 `policies`）和其他个人设置。对照同版本的新主配置，将其 `modules` 中的「代理分流」条目加入本地配置。已有 `modules` 时追加到列表即可。
+2. 移除旧模板内置的 `dns` 和内置分流规则，保留自己的定制项与唯一的末条 `default → 节点选择`。不要同时保留两套内置规则。若曾为整份模板设置 `auto_update`，请一并移除该设置。
+3. 启用副本，确认模块、订阅节点、自建节点和分流结果均正常后再停用旧配置。更早版本或跨版本迁移时，建议在新模板副本中恢复自己的订阅、节点和自定义项，保留新模板的策略组结构。
+
 ### 节点选择
 
 - 「自动选择」使用 Smart，地区组按延迟选路。两者都排除名称包含 `✨` 或能识别为高倍率（如 `1.05x`、`2 倍`）的节点。只有这些节点时，请手动选择「精选节点」或「所有节点」中的具体节点。
@@ -76,14 +101,14 @@ https://cdn.jsdelivr.net/gh/JuneRat/proxy-profiles@main/egern/profiles/lite.yaml
 
 ### Sub-Store（可选）
 
-使用下列脚本可分别更新配置和订阅。
+下列脚本可在生成文件时注入订阅或补全指纹。直接在 Egern 的「所有节点」添加订阅时，无需运行注入脚本。
 
 - 用此脚本注入订阅地址 `https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/scripts/substore-inject.js#url=<订阅地址>&target=ClashMeta`（Egern 改 `target=Egern`）
 - 用此脚本补全 uTLS 指纹 `https://raw.githubusercontent.com/JuneRat/proxy-profiles/main/scripts/substore-fingerprint.js#fp=chrome&target=ClashMeta`
 
 ## 维护与验证
 
-修改 `shared/` 后执行 `npm run build` 生成 9 份文件。`npm run check` 离线校验产物、两端分组、节点筛选和覆写行为。仅使用 Node.js 内置模块。
+修改 `shared/` 后执行 `npm run build` 生成 12 份文件。`npm run check` 离线校验产物、两端分组、节点筛选和覆写行为，并检查每对 Egern 主配置与模块的更新范围、规则顺序及出口引用。仅使用 Node.js 内置模块。
 
 ```sh
 CONCORD_BIN=/path/to/concord npm run test:concord
@@ -91,6 +116,6 @@ MIHOMO_BIN=/path/to/mihomo npm run test:mihomo
 MIHOMO_BIN=/path/to/mihomo npm run upstream
 ```
 
-内核检查用模拟订阅加载模板及覆写结果。每周巡检会下载公开规则、GeoIP 和图标，检查 Egern 规则文本体积及常用域名的首个匹配策略。未设置 `MIHOMO_BIN` 时，域名匹配检查仅覆盖 Egern。结果不包含设备上的 DNS、IP 路由和网络连通性。
+内核检查用模拟订阅加载模板及覆写结果。每周巡检会下载公开规则、GeoIP 和图标，检查 Egern 规则文本体积及常用域名的首个匹配策略。发布后可用 `npm run upstream -- --published` 复现每周巡检中的线上模块比对。未设置 `MIHOMO_BIN` 时，域名匹配检查仅覆盖 Egern。结果不包含设备上的 DNS、IP 路由和网络连通性。
 
 [MIT](LICENSE)

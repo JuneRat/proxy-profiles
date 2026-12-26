@@ -66,8 +66,8 @@ jobs:
           MIHOMO_BIN: /tmp/mihomo
         run: npm run test:mihomo
 
-      - name: Check upstream files, domain routing and Egern text size
+      - name: Check upstream files, domain routing and published Egern modules
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           MIHOMO_BIN: /tmp/mihomo
-        run: npm run upstream
+        run: npm run upstream -- --published
