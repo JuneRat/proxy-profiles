@@ -1,6 +1,6 @@
 # ==============================================================================
-# FlClash (Mihomo) 精简版 (Lite) 配置模板（自动生成自 shared/，请勿手动编辑）
-# 版本定位：极简低内存：4 个可见场景组 + 核心地区组，规则层自动直连微软与 Apple 国内
+# FlClash (Concord) 精简版 (Lite) 配置模板（自动生成自 shared/，请勿手动编辑）
+# 版本定位：6 个可见组，AI 服务、国际媒体可单独选择出口
 # 订阅链接通过 `scripts/substore-inject.js` 注入（建议 #target=ClashMeta）
 # ==============================================================================
 
@@ -82,7 +82,7 @@ dns:
   enable: true
   cache-algorithm: arc
   ipv6: false
-  listen: 0.0.0.0:1053
+  listen: 127.0.0.1:1053
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter-mode: blacklist
@@ -133,32 +133,18 @@ dns:
       - system
     'rule-set:private_domain':
       - system
-    # Apple Intelligence / 开发域名用精确键置顶（优先级高于下方 rule-set）
-    'apple-relay.apple.com,apple-relay.mask.apple-dns.net,gspe1-ssl.ls.apple.com,guzzoni.apple.com,smoot.apple.com,apple-relay.cloudflare.com,apple-relay.fastly-edge.com,cp4.cloudflare.com':
-      - https://1.1.1.1/dns-query
-      - https://8.8.8.8/dns-query
-    'testflight.apple.com,developer.apple.com,devimages-cdn.apple.com,devstreaming-cdn.apple.com':
+    # AI、国际媒体与开发规则优先于国内 CDN
+    'rule-set:ai,ai_meta,apple_intelligence,streaming,youtube,dev':
       - https://1.1.1.1/dns-query
       - https://8.8.8.8/dns-query
     # Apple 与国内域名走国内加密 DoH
-    'rule-set:apple_cdn,apple_cn,cn_domain':
+    'rule-set:apple_cdn,apple_cn,apple_services,microsoft_cdn,game_download,game_cdn,games_cn,domestic_cdn,cn_domain':
       - https://dns.alidns.com/dns-query
       - https://doh.pub/dns-query
 
 # ------------------------------------------------------------------------------
 # 策略组
 # ------------------------------------------------------------------------------
-x-region-group: &region_urltest
-  type: url-test
-  use:
-    - AllNodes
-  url: https://www.gstatic.com/generate_204
-  expected-status: 204
-  interval: 1800
-  tolerance: 100
-  timeout: 5000
-  lazy: true
-
 proxy-groups:
   # 主路由总开关
   - name: 节点选择
@@ -166,101 +152,56 @@ proxy-groups:
     icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Global.png
     proxies:
       - 自动选择
-      - 香港节点
-      - 日本节点
-      - 新加坡节点
-      - 美国节点
       - 精选节点
       - 所有节点
       - DIRECT
 
-  # 自动测速（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）
+  # Smart 自动选择与地区组均排除精选和高倍率节点
   - name: 自动选择
-    type: url-test
+    type: smart
     icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Auto.png
+    empty-fallback: REJECT
     use:
       - AllNodes
-    exclude-filter: '(?i)✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$)'
+    exclude-filter: '(?i)✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$)'
     url: https://www.gstatic.com/generate_204
     expected-status: 204
-    interval: 600
+    interval: 900
     tolerance: 100
     timeout: 5000
     lazy: true
 
-  # 精选组（对含 ✨ 标记的候选节点自动测速选优）
+  # 通过 ✨ 筛选，手动选择具体节点
   - name: 精选节点
-    type: url-test
+    type: select
     icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png
+    empty-fallback: REJECT
     use:
       - AllNodes
     filter: '✨'
-    url: https://www.gstatic.com/generate_204
-    expected-status: 204
-    interval: 1800
-    tolerance: 100
-    timeout: 5000
-    lazy: true
-
-  # 地区自动分组（纯 Go RE2 正则）
-  - name: 香港节点
-    <<: *region_urltest
-    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png
-    filter: '(?i)香港|深港|沪港|广港|粤港|🇭🇰|(^|[^A-Za-z])(HK|HKG|Hong\s?Kong)([^A-Za-z]|$)'
-    exclude-filter: '✨'
-
-  - name: 日本节点
-    <<: *region_urltest
-    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/JP.png
-    filter: '(?i)日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(^|[^A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)([^A-Za-z]|$)'
-    exclude-filter: '✨'
-
-  - name: 新加坡节点
-    <<: *region_urltest
-    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/SG.png
-    filter: '(?i)新加坡|狮城|獅城|广新|深新|🇸🇬|(^|[^A-Za-z])(SG|SGP|Singapore)([^A-Za-z]|$)'
-    exclude-filter: '✨'
-
-  - name: 美国节点
-    <<: *region_urltest
-    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/US.png
-    filter: '(?i)美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(^|[^A-Za-z])(US|USA|United\s?States|America|Los\s?Angeles|San\s?Jose|Seattle|Silicon|Dallas|New\s?York)([^A-Za-z]|$)'
-    exclude-filter: '✨'
 
   # 场景分流组
   - name: AI 服务
     type: select
     icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/OpenAI.png
     proxies:
-      - 精选节点
-      - 美国节点
-      - 日本节点
-      - 新加坡节点
       - 节点选择
+      - 精选节点
       - 所有节点
 
   - name: 国际媒体
     type: select
     icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Streaming.png
     proxies:
-      - 新加坡节点
-      - 日本节点
-      - 香港节点
-      - 美国节点
       - 节点选择
       - 自动选择
-
-  - name: 漏网之鱼
-    type: select
-    icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Final.png
-    proxies:
-      - 节点选择
-      - 全球直连
+      - 所有节点
 
   # 全量节点源（置底与 Egern 对齐）
   - name: 所有节点
     type: select
     icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/airport.png
+    empty-fallback: REJECT
     use:
       - AllNodes
 
@@ -362,6 +303,30 @@ rule-providers:
     <<: *sukka_classical
     url: https://ruleset.skk.moe/Clash/non_ip/stream.txt
     path: ./rulesets/streaming.txt
+  youtube:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/youtube.mrs
+    path: ./rulesets/youtube.mrs
+  game_download:
+    <<: *sukka_domain
+    url: https://ruleset.skk.moe/Clash/domainset/game-download.txt
+    path: ./rulesets/game_download.txt
+  game_cdn:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-game-platforms-download.mrs
+    path: ./rulesets/game_cdn.mrs
+  games_cn:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-games@cn.mrs
+    path: ./rulesets/games_cn.mrs
+  games:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-games-!cn.mrs
+    path: ./rulesets/games.mrs
+  dev:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-dev.mrs
+    path: ./rulesets/dev.mrs
   microsoft:
     <<: *mrs_domain
     url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/microsoft.mrs
@@ -374,33 +339,47 @@ rule-providers:
     <<: *sukka_classical
     url: https://ruleset.skk.moe/Clash/non_ip/apple_cn.txt
     path: ./rulesets/apple_cn.txt
-  proxy_domain:
-    <<: *mrs_domain
-    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.mrs
-    path: ./rulesets/proxy_domain.mrs
+  apple_services:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/apple_services.txt
+    path: ./rulesets/apple_services.txt
+  domestic_cdn:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/domestic_cdn.txt
+    path: ./rulesets/domestic_cdn.txt
   cn_domain:
     <<: *mrs_domain
     url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs
     path: ./rulesets/cn_domain.mrs
+  proxy_domain:
+    <<: *mrs_domain
+    url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.mrs
+    path: ./rulesets/proxy_domain.mrs
   cn_ip:
     <<: *mrs_ipcidr
     url: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.mrs
     path: ./rulesets/cn_ip.mrs
+  microsoft_cdn:
+    <<: *sukka_classical
+    url: https://ruleset.skk.moe/Clash/non_ip/microsoft_cdn.txt
+    path: ./rulesets/microsoft_cdn.txt
 
 # ------------------------------------------------------------------------------
 # 分流规则
 # ------------------------------------------------------------------------------
 rules:
-  # DNS 上游路由保障（国内 DoH/UDP 直连，海外 DoH 走代理）
+  # DNS 上游路由
   - DOMAIN,dns.alidns.com,DIRECT
   - DOMAIN,doh.pub,DIRECT
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - IP-CIDR,119.29.29.29/32,DIRECT,no-resolve
+  - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve
+  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve
   - IP-CIDR,1.1.1.1/32,节点选择,no-resolve
   - IP-CIDR,8.8.8.8/32,节点选择,no-resolve
 
-  # 自定义规则占位（按需取消注释）
+  # 自定义规则占位（按需启用）
   # - DOMAIN,sub-store.yourdomain.com,DIRECT
   # - RULE-SET,custom_reject,广告拦截
   # - RULE-SET,custom_direct,全球直连
@@ -414,48 +393,45 @@ rules:
   - RULE-SET,private_domain,DIRECT
   - RULE-SET,private_ip,DIRECT,no-resolve
 
-  # 广告拦截（海外 QUIC 阻断默认关闭；FlClash 覆写脚本可按需开启）
+  # 广告过滤
   - RULE-SET,adblock,广告拦截
 
-  # AI 服务（置于媒体 / Proxy 之前）
+  # AI 优先于开发、微软、苹果和谷歌
   - RULE-SET,ai,AI 服务
   - RULE-SET,ai_meta,AI 服务
   - RULE-SET,apple_intelligence,AI 服务
-  - DOMAIN-SUFFIX,ai.dev,AI 服务
-  - DOMAIN-SUFFIX,lmarena.ai,AI 服务
-  - DOMAIN-SUFFIX,augmentcode.com,AI 服务
-  - DOMAIN-SUFFIX,v0.dev,AI 服务
-  - DOMAIN-SUFFIX,v0.app,AI 服务
 
-  # Telegram（归入主节点组，保留 IP 段规则）
+  # Telegram 域名与 IP
   - RULE-SET,telegram_domain,节点选择
   - RULE-SET,telegram_ip,节点选择,no-resolve
 
-  # 国际流媒体
+  # 国际媒体与 YouTube
   - RULE-SET,streaming,国际媒体
+  - RULE-SET,youtube,国际媒体
 
-  # 微软服务直连（规则层防代理耗流量，Copilot 已由上方 AI 服务优先分流）
+  # 优先直连游戏下载 CDN 和国内游戏平台
+  - RULE-SET,game_download,DIRECT
+  - RULE-SET,game_cdn,DIRECT
+  - RULE-SET,games_cn,DIRECT
+  - RULE-SET,games,节点选择
+
+  # 开发服务优先于微软和苹果，避免 GitHub 被微软规则直连
+  - RULE-SET,dev,节点选择
   - RULE-SET,microsoft,DIRECT
 
-  # Apple（TestFlight/Developer 走代理，国内 CDN/大陆服务直连）
-  - DOMAIN-SUFFIX,testflight.apple.com,节点选择
-  - DOMAIN-SUFFIX,developer.apple.com,节点选择
-  - DOMAIN-SUFFIX,devimages-cdn.apple.com,节点选择
-  - DOMAIN-SUFFIX,devstreaming-cdn.apple.com,节点选择
+  # 苹果国内 CDN 与通用服务
   - RULE-SET,apple_cdn,DIRECT
   - RULE-SET,apple_cn,DIRECT
+  - RULE-SET,apple_services,DIRECT
 
-  # 海外通用代理（轻量 .mrs，避免海外域名落入下方 cn_ip 触发额外 DNS 解析）
+  # 国内域名与 CDN
+  - RULE-SET,domestic_cdn,全球直连
+  - RULE-SET,cn_domain,全球直连
+  - DOMAIN-SUFFIX,cn,全球直连
+
+  # 已知海外域名跳过 CN IP 查询
   - RULE-SET,proxy_domain,节点选择
 
-  # 国内直连（cn_ip 不设 no-resolve，经走代理的 nameserver 解析后兜底未收录国内站）
-  - RULE-SET,cn_domain,全球直连
-  - DOMAIN-SUFFIX,jianying.com,全球直连
-  - DOMAIN-SUFFIX,123684.com,全球直连
-  - DOMAIN-SUFFIX,poizon.com,全球直连
-  - DOMAIN-SUFFIX,qunar.com,全球直连
-  - DOMAIN-SUFFIX,cn,全球直连
+  # 国内 IP 与兜底
   - RULE-SET,cn_ip,全球直连
-
-  # 兜底
-  - MATCH,漏网之鱼
+  - MATCH,节点选择

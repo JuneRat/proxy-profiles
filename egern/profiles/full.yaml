@@ -1,6 +1,6 @@
 # ==============================================================================
 # Egern 完整版 (Full) 主配置（自动生成自 shared/，请勿手动编辑）
-# 版本定位：全功能精细分流：11 个可见场景组（含电报/游戏/金融/全量开发）+ 完整地区与特性节点池 + 游戏下载直连
+# 版本定位：18 个可见组，AI 服务、国际媒体、电报消息、游戏平台、金融服务、开发服务可单独选择出口
 # 在 Egern「工具 -> 下载配置」导入后，到「策略组 -> 所有节点」填入订阅，或用 `scripts/substore-inject.js#target=Egern` 注入
 # ==============================================================================
 
@@ -94,25 +94,30 @@ dns:
         value: system
         update_interval: 43200
 
-    # Apple Intelligence / 开发 / TestFlight 前置走海外 DNS
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/ai.conf
+        value: Global
+        update_interval: 43200
+    - proxy_rule_set:
+        match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-ai-!cn.list
+        value: Global
+        update_interval: 86400
     - proxy_rule_set:
         match: https://ruleset.skk.moe/List/non_ip/apple_intelligence.conf
         value: Global
         update_interval: 43200
-    - domain_suffix:
-        match: testflight.apple.com
+    - proxy_rule_set:
+        match: https://ruleset.skk.moe/List/non_ip/stream.conf
         value: Global
-    - domain_suffix:
-        match: developer.apple.com
+        update_interval: 43200
+    - proxy_rule_set:
+        match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/youtube.list
         value: Global
-    - domain_suffix:
-        match: devimages-cdn.apple.com
+        update_interval: 86400
+    - proxy_rule_set:
+        match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-dev.list
         value: Global
-    - domain_suffix:
-        match: devstreaming-cdn.apple.com
-        value: Global
-
-    # Apple 与国内域名走国内加密 DNS
+        update_interval: 86400
     - proxy_rule_set:
         match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/apple-cn.list
         value: China
@@ -125,13 +130,14 @@ dns:
         match: https://ruleset.skk.moe/List/non_ip/apple_services.conf
         value: China
         update_interval: 43200
-    - domain_suffix:
-        match: mzstatic.com
-        value: China
     - proxy_rule_set:
         match: https://ruleset.skk.moe/List/non_ip/microsoft_cdn.conf
         value: China
         update_interval: 43200
+    - proxy_rule_set:
+        match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-game-platforms-download.list
+        value: China
+        update_interval: 86400
     - proxy_rule_set:
         match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-games@cn.list
         value: China
@@ -153,18 +159,6 @@ dns:
         value: China
         update_interval: 86400
     - domain_suffix:
-        match: jianying.com
-        value: China
-    - domain_suffix:
-        match: 123684.com
-        value: China
-    - domain_suffix:
-        match: poizon.com
-        value: China
-    - domain_suffix:
-        match: qunar.com
-        value: China
-    - domain_suffix:
         match: cn
         value: China
 
@@ -182,42 +176,30 @@ policy_groups:
       name: 节点选择
       policies:
         - 自动选择
-        - 故障转移
         - 香港节点
         - 日本节点
         - 新加坡节点
         - 美国节点
         - 欧洲节点
         - 其他节点
-        - 精选节点
         - 家宽节点
+        - 精选节点
         - 高倍率节点
         - 所有节点
         - DIRECT
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Global.png
 
-  # 智能选优与故障转移（自动选择排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）
+  # Smart 自动选择与地区组均排除精选和高倍率节点
   - smart:
       name: 自动选择
       policies:
         - 所有节点
       flatten: true
-      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*$'
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*$'
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Auto.png
 
-  - fallback:
-      name: 故障转移
-      policies:
-        - 香港节点
-        - 日本节点
-        - 新加坡节点
-        - 美国节点
-      interval: 1200
-      timeout: 5
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Available.png
-
-  # 精选组（对含 ✨ 标记的候选节点自动测速选优）
-  - smart:
+  # 通过 ✨ 筛选，手动选择具体节点
+  - select:
       name: 精选节点
       policies:
         - 所有节点
@@ -225,156 +207,43 @@ policy_groups:
       filter: '✨'
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png
 
-  # 地区自动分组
-  - auto_test:
-      name: 香港节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)^(?!.*✨).*(香港|深港|沪港|广港|粤港|🇭🇰|(?<![A-Za-z])(HK|HKG|Hong\s?Kong)(?![A-Za-z]))'
-      interval: 1800
-      tolerance: 100
-      timeout: 5
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png
-
-  - auto_test:
-      name: 日本节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)^(?!.*✨).*(日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(?<![A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)(?![A-Za-z]))'
-      interval: 1800
-      tolerance: 100
-      timeout: 5
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/JP.png
-
-  - auto_test:
-      name: 新加坡节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)^(?!.*✨).*(新加坡|狮城|獅城|广新|深新|🇸🇬|(?<![A-Za-z])(SG|SGP|Singapore)(?![A-Za-z]))'
-      interval: 1800
-      tolerance: 100
-      timeout: 5
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/SG.png
-
-  - auto_test:
-      name: 美国节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)^(?!.*✨).*(美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(?<![A-Za-z])(US|USA|United\s?States|America|Los\s?Angeles|San\s?Jose|Seattle|Silicon|Dallas|New\s?York)(?![A-Za-z]))'
-      interval: 1800
-      tolerance: 100
-      timeout: 5
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/US.png
-
-  - auto_test:
-      name: 欧洲节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)^(?!.*✨).*(英国|英國|伦敦|倫敦|德国|德國|法兰克福|法蘭克福|法国|法國|巴黎|荷兰|荷蘭|阿姆斯特丹|瑞士|爱尔兰|愛爾蘭|欧洲|歐洲|🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇨🇭|🇮🇪|(?<![A-Za-z])(UK|DE|FR|NL|CH|IE|EU|United\s?Kingdom|Britain|London|Germany|Frankfurt|France|Paris|Netherlands|Amsterdam|Switzerland|Ireland)(?![A-Za-z]))'
-      interval: 1800
-      tolerance: 100
-      timeout: 5
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/UK.png
-
-  - select:
-      name: 其他节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)^(?!.*(✨|香港|深港|沪港|广港|粤港|🇭🇰|(?<![A-Za-z])(HK|HKG|Hong\s?Kong)(?![A-Za-z])|日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(?<![A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)(?![A-Za-z])|新加坡|狮城|獅城|广新|深新|🇸🇬|(?<![A-Za-z])(SG|SGP|Singapore)(?![A-Za-z])|美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(?<![A-Za-z])(US|USA|United\s?States|America|Los\s?Angeles|San\s?Jose|Seattle|Silicon|Dallas|New\s?York)(?![A-Za-z])|英国|英國|伦敦|倫敦|德国|德國|法兰克福|法蘭克福|法国|法國|巴黎|荷兰|荷蘭|阿姆斯特丹|瑞士|爱尔兰|愛爾蘭|欧洲|歐洲|🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇨🇭|🇮🇪|(?<![A-Za-z])(UK|DE|FR|NL|CH|IE|EU|United\s?Kingdom|Britain|London|Germany|Frankfurt|France|Paris|Netherlands|Amsterdam|Switzerland|Ireland)(?![A-Za-z]))).*$'
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/UN.png
-
-  # 特性节点分组（手动选择，无后台测速开销）
-  - select:
-      name: 家宽节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)家宽|家寬|住宅|原生|商宽|商寬|独享|獨享|(?<![A-Za-z])(ISP|Residential|Native|Hinet)(?![A-Za-z])'
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/WIFI.png
-
-  - select:
-      name: 高倍率节点
-      policies:
-        - 所有节点
-      flatten: true
-      filter: '(?i)高倍|高倍率|(?:^|[^0-9.])(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$)'
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/hot.png
-
   # 场景分流组
   - select:
       name: AI 服务
       policies:
+        - 节点选择
         - 精选节点
         - 美国节点
         - 日本节点
         - 新加坡节点
         - 欧洲节点
         - 家宽节点
-        - 高倍率节点
-        - 节点选择
         - 所有节点
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/OpenAI.png
 
   - select:
       name: 国际媒体
       policies:
+        - 节点选择
         - 新加坡节点
         - 日本节点
         - 香港节点
         - 美国节点
-        - 家宽节点
-        - 高倍率节点
-        - 节点选择
         - 自动选择
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Streaming.png
-
-  - select:
-      name: 开发服务
-      policies:
-        - 节点选择
-        - 自动选择
-        - 香港节点
-        - 日本节点
-        - 新加坡节点
-        - 美国节点
-        - 精选节点
         - 家宽节点
-        - 高倍率节点
-        - DIRECT
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/github.png
-
-  - select:
-      name: 谷歌服务
-      policies:
-        - 节点选择
-        - 自动选择
-        - 香港节点
-        - 日本节点
-        - 新加坡节点
-        - 美国节点
-        - 欧洲节点
-        - 精选节点
-        - 家宽节点
-        - 高倍率节点
         - 所有节点
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Google.png
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Streaming.png
 
   - select:
       name: 电报消息
       policies:
+        - 节点选择
         - 新加坡节点
         - 香港节点
         - 日本节点
         - 美国节点
         - 欧洲节点
-        - 节点选择
-        - 故障转移
+        - 精选节点
         - 所有节点
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Telegram.png
 
@@ -394,45 +263,110 @@ policy_groups:
   - select:
       name: 金融服务
       policies:
+        - 所有节点
+        - 精选节点
+        - 家宽节点
         - 新加坡节点
         - 美国节点
         - 香港节点
         - 日本节点
         - 欧洲节点
-        - 家宽节点
-        - 精选节点
-        - 故障转移
-        - 节点选择
-        - 所有节点
       icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Paypal.png
 
   - select:
-      name: 微软服务
+      name: 开发服务
       policies:
-        - DIRECT
         - 节点选择
         - 自动选择
         - 香港节点
         - 日本节点
         - 新加坡节点
         - 美国节点
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Microsoft.png
-
-  - select:
-      name: 苹果服务
-      policies:
+        - 精选节点
+        - 所有节点
         - DIRECT
-        - 节点选择
-        - 香港节点
-        - 美国节点
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Apple.png
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/github.png
+
+  # 地区自动分组
+  - auto_test:
+      name: 香港节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*(香港|深港|沪港|广港|粤港|🇭🇰|(?<![A-Za-z])(HK|HKG|Hong\s?Kong)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png
+
+  - auto_test:
+      name: 日本节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*(日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(?<![A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/JP.png
+
+  - auto_test:
+      name: 新加坡节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*(新加坡|狮城|獅城|广新|深新|🇸🇬|(?<![A-Za-z])(SG|SGP|Singapore)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/SG.png
+
+  - auto_test:
+      name: 美国节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*(美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(?<![A-Za-z])(US|USA|United\s?States|America|Los\s?Angeles|San\s?Jose|Seattle|Silicon|Dallas|New\s?York)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/US.png
+
+  - auto_test:
+      name: 欧洲节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$))).*(英国|英國|伦敦|倫敦|德国|德國|法兰克福|法蘭克福|法国|法國|巴黎|荷兰|荷蘭|阿姆斯特丹|瑞士|爱尔兰|愛爾蘭|欧洲|歐洲|🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇨🇭|🇮🇪|(?<![A-Za-z])(UK|DE|FR|NL|CH|IE|EU|United\s?Kingdom|Britain|London|Germany|Frankfurt|France|Paris|Netherlands|Amsterdam|Switzerland|Ireland)(?![A-Za-z]))'
+      interval: 1800
+      tolerance: 100
+      timeout: 5
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/UK.png
 
   - select:
-      name: 漏网之鱼
+      name: 其他节点
       policies:
-        - 节点选择
-        - 全球直连
-      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Final.png
+        - 所有节点
+      flatten: true
+      filter: '(?i)^(?!.*(✨|高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$)|香港|深港|沪港|广港|粤港|🇭🇰|(?<![A-Za-z])(HK|HKG|Hong\s?Kong)(?![A-Za-z])|日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(?<![A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)(?![A-Za-z])|新加坡|狮城|獅城|广新|深新|🇸🇬|(?<![A-Za-z])(SG|SGP|Singapore)(?![A-Za-z])|美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(?<![A-Za-z])(US|USA|United\s?States|America|Los\s?Angeles|San\s?Jose|Seattle|Silicon|Dallas|New\s?York)(?![A-Za-z])|英国|英國|伦敦|倫敦|德国|德國|法兰克福|法蘭克福|法国|法國|巴黎|荷兰|荷蘭|阿姆斯特丹|瑞士|爱尔兰|愛爾蘭|欧洲|歐洲|🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇨🇭|🇮🇪|(?<![A-Za-z])(UK|DE|FR|NL|CH|IE|EU|United\s?Kingdom|Britain|London|Germany|Frankfurt|France|Paris|Netherlands|Amsterdam|Switzerland|Ireland)(?![A-Za-z]))).*$'
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/UN.png
+
+  # 特性节点分组（手动选择，无后台测速开销）
+  - select:
+      name: 家宽节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)家宽|家寬|住宅|原生|商宽|商寬|独享|獨享|(?<![A-Za-z])(ISP|Residential|Native|Hinet)(?![A-Za-z])'
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/WIFI.png
+
+  - select:
+      name: 高倍率节点
+      policies:
+        - 所有节点
+      flatten: true
+      filter: '(?i)高倍|高倍率|(?:^|[^0-9.])(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\s*(?:1\.0*[1-9]\d*|[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[^0-9.]|$)'
+      icon: https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/hot.png
 
   # 订阅源（在 Egern「策略组 -> 所有节点」填入订阅，或用 Sub-Store 注入，置底与 FlClash 对齐）
   - select:
@@ -464,7 +398,7 @@ policy_groups:
 # 分流规则
 # ------------------------------------------------------------------------------
 rules:
-  # DNS 上游路由保障（国内 DoH/UDP 直连，海外 DoH 走代理）
+  # DNS 上游路由
   - domain:
       match: dns.alidns.com
       policy: DIRECT
@@ -484,6 +418,14 @@ rules:
       policy: DIRECT
       no_resolve: true
   - ip_cidr:
+      match: 1.12.12.12/32
+      policy: DIRECT
+      no_resolve: true
+  - ip_cidr:
+      match: 120.53.53.53/32
+      policy: DIRECT
+      no_resolve: true
+  - ip_cidr:
       match: 1.1.1.1/32
       policy: 节点选择
       no_resolve: true
@@ -492,7 +434,7 @@ rules:
       policy: 节点选择
       no_resolve: true
 
-  # 自定义规则占位（按需取消注释）
+  # 自定义规则占位（按需启用）
   # - domain:
   #     match: sub-store.yourdomain.com
   #     policy: DIRECT
@@ -509,7 +451,7 @@ rules:
   #     policy: 节点选择
   #     update_interval: 86400
 
-  # 局域网与 Wi-Fi 认证页（内网 IP 段已由 bypass_tunnel_proxy 放行）
+  # 局域网与 Wi-Fi 认证页
   - domain:
       match: captive.apple.com
       policy: DIRECT
@@ -522,7 +464,7 @@ rules:
       policy: DIRECT
       update_interval: 86400
 
-  # 广告拦截（MetaCubeX 精简根域 + Sukka 行为拦截，控内存且全量 no-resolve）
+  # 广告过滤
   - rule_set:
       match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-ads-all.list
       policy: 广告拦截
@@ -532,7 +474,7 @@ rules:
       policy: 广告拦截
       update_interval: 43200
 
-  # AI 服务（置于 Google / Apple / Dev / Proxy 之前）
+  # AI 优先于开发、微软、苹果和谷歌
   - rule_set:
       match: https://ruleset.skk.moe/List/non_ip/ai.conf
       policy: AI 服务
@@ -545,23 +487,8 @@ rules:
       match: https://ruleset.skk.moe/List/non_ip/apple_intelligence.conf
       policy: AI 服务
       update_interval: 43200
-  - domain_suffix:
-      match: ai.dev
-      policy: AI 服务
-  - domain_suffix:
-      match: lmarena.ai
-      policy: AI 服务
-  - domain_suffix:
-      match: augmentcode.com
-      policy: AI 服务
-  - domain_suffix:
-      match: v0.dev
-      policy: AI 服务
-  - domain_suffix:
-      match: v0.app
-      policy: AI 服务
 
-  # Telegram（独立分组固定节点，保留带 no-resolve 的 IP 段规则）
+  # Telegram 域名与 IP
   - rule_set:
       match: https://ruleset.skk.moe/List/non_ip/telegram.conf
       policy: 电报消息
@@ -571,13 +498,21 @@ rules:
       policy: 电报消息
       update_interval: 43200
 
-  # 国际流媒体（置于 Google 之前，确保 YouTube 命中媒体组）
+  # 国际媒体与 YouTube
   - rule_set:
       match: https://ruleset.skk.moe/List/non_ip/stream.conf
       policy: 国际媒体
       update_interval: 43200
+  - rule_set:
+      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/youtube.list
+      policy: 国际媒体
+      update_interval: 86400
 
-  # 游戏下载 CDN 直连与海外游戏平台（Steam/Epic/Xbox 下载直连防烧流量，商店/登录走游戏平台）
+  # 优先直连游戏下载 CDN 和国内游戏平台
+  - rule_set:
+      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-game-platforms-download.list
+      policy: DIRECT
+      update_interval: 86400
   - rule_set:
       match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-games@cn.list
       policy: DIRECT
@@ -587,7 +522,7 @@ rules:
       policy: 游戏平台
       update_interval: 86400
 
-  # 金融服务（PayPal / 海外银行券商 / 加密交易所，独立定区防跳 IP 触发风控）
+  # 金融服务
   - rule_set:
       match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/paypal.list
       policy: 金融服务
@@ -601,33 +536,17 @@ rules:
       policy: 金融服务
       update_interval: 86400
 
-  # 开发 / 谷歌 / 微软（category-dev 涵盖 GitHub/GitLab/Docker/npm/PyPI/Homebrew/JetBrains）
+  # 开发服务优先于微软和苹果，避免 GitHub 被微软规则直连
   - rule_set:
       match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/category-dev.list
       policy: 开发服务
       update_interval: 86400
   - rule_set:
-      match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/google.list
-      policy: 谷歌服务
-      update_interval: 86400
-  - rule_set:
       match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/microsoft.list
-      policy: 微软服务
+      policy: DIRECT
       update_interval: 86400
 
-  # 苹果服务（TestFlight/Developer 前置走代理，国内 CDN/大陆服务直连）
-  - domain_suffix:
-      match: testflight.apple.com
-      policy: 节点选择
-  - domain_suffix:
-      match: developer.apple.com
-      policy: 开发服务
-  - domain_suffix:
-      match: devimages-cdn.apple.com
-      policy: 开发服务
-  - domain_suffix:
-      match: devstreaming-cdn.apple.com
-      policy: 开发服务
+  # 苹果国内 CDN 与通用服务
   - rule_set:
       match: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/classical/apple-cn.list
       policy: DIRECT
@@ -638,19 +557,10 @@ rules:
       update_interval: 43200
   - rule_set:
       match: https://ruleset.skk.moe/List/non_ip/apple_services.conf
-      policy: 苹果服务
-      update_interval: 43200
-  - domain_suffix:
-      match: mzstatic.com
-      policy: 苹果服务
-
-  # 海外通用代理（Sukka 轻量列表）
-  - rule_set:
-      match: https://ruleset.skk.moe/List/non_ip/global.conf
-      policy: 节点选择
+      policy: DIRECT
       update_interval: 43200
 
-  # 国内直连（Sukka 国内列表 + MetaCubeX geolocation-cn；GeoIP 启用 no_resolve 控 iOS 内存）
+  # 国内域名与 CDN
   - rule_set:
       match: https://ruleset.skk.moe/List/non_ip/domestic.conf
       policy: 全球直连
@@ -668,25 +578,13 @@ rules:
       policy: 全球直连
       update_interval: 86400
   - domain_suffix:
-      match: jianying.com
-      policy: 全球直连
-  - domain_suffix:
-      match: 123684.com
-      policy: 全球直连
-  - domain_suffix:
-      match: poizon.com
-      policy: 全球直连
-  - domain_suffix:
-      match: qunar.com
-      policy: 全球直连
-  - domain_suffix:
       match: cn
       policy: 全球直连
+
+  # 国内 IP 与兜底
   - geoip:
       match: CN
       policy: 全球直连
       no_resolve: true
-
-  # 兜底
   - default:
-      policy: 漏网之鱼
+      policy: 节点选择

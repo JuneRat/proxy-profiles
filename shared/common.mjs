@@ -18,12 +18,7 @@ export const ICONS = {
   games: `${ICON_BASE}/Steam.png`,
   finance: `${ICON_BASE}/Paypal.png`,
   dev: `${ICON_BASE}/github.png`,
-  google: `${ICON_BASE}/Google.png`,
-  microsoft: `${ICON_BASE}/Microsoft.png`,
-  apple: `${ICON_BASE}/Apple.png`,
-  final: `${ICON_BASE}/Final.png`,
   auto: `${ICON_BASE}/Auto.png`,
-  fallback: `${ICON_BASE}/Available.png`,
   star: `${ICON_BASE}/Static.png`,
   hk: `${ICON_BASE}/HK.png`,
   jp: `${ICON_BASE}/JP.png`,
@@ -49,11 +44,12 @@ export const HEALTH_CHECK = {
   intervals: {
     subscription: 43200,
     providerHealth: 1800,
-    auto: 600,
-    fallback: 1200,
+    auto: 900,
     region: 1800,
   },
 };
+
+const APPLE_CAPTIVE = ['captive.apple.com'];
 
 export const DNS = {
   bootstrapIps: ['223.5.5.5', '119.29.29.29'],
@@ -70,33 +66,18 @@ export const DNS = {
   },
   upstreamRules: {
     directDomains: ['dns.alidns.com', 'doh.pub'],
-    directCidrs: ['223.5.5.5/32', '223.6.6.6/32', '119.29.29.29/32'],
+    directCidrs: ['223.5.5.5/32', '223.6.6.6/32', '119.29.29.29/32', '1.12.12.12/32', '120.53.53.53/32'],
     proxyCidrs: ['1.1.1.1/32', '8.8.8.8/32'],
   },
+  egernCaptiveDomains: APPLE_CAPTIVE,
   captiveDomains: [
-    'captive.apple.com',
+    ...APPLE_CAPTIVE,
     'connectivitycheck.gstatic.com',
     'www.msftconnecttest.com',
     'www.msftncsi.com',
   ],
   localSuffixes: ['local', 'lan', 'arpa'],
   localExact: ['localhost'],
-  appleIntelligenceExactDomains: [
-    'apple-relay.apple.com',
-    'apple-relay.mask.apple-dns.net',
-    'gspe1-ssl.ls.apple.com',
-    'guzzoni.apple.com',
-    'smoot.apple.com',
-    'apple-relay.cloudflare.com',
-    'apple-relay.fastly-edge.com',
-    'cp4.cloudflare.com',
-  ],
-  appleDevDomains: [
-    'testflight.apple.com',
-    'developer.apple.com',
-    'devimages-cdn.apple.com',
-    'devstreaming-cdn.apple.com',
-  ],
   flclashFakeIpFilter: [
     '*.lan',
     '*.local',
@@ -104,7 +85,7 @@ export const DNS = {
     '*.localdomain',
     '*.localhost',
     'localhost',
-    'captive.apple.com',
+    ...APPLE_CAPTIVE,
     'connectivitycheck.gstatic.com',
     '+.msftconnecttest.com',
     '+.msftncsi.com',
@@ -120,38 +101,13 @@ export const DNS = {
     '*.local',
     '*.lan',
     '*.home.arpa',
-    'captive.apple.com',
+    ...APPLE_CAPTIVE,
     '*.push.apple.com',
     'time.*.apple.com',
     '*.pool.ntp.org',
     '*.stun.*.*',
     '*.stun.*.*.*',
   ],
-};
-
-export const EXTRA_DOMAINS = {
-  // 仅保留 Sukka ai + MetaCubeX category-ai-!cn 均未收录的极少数 AI 补漏域名
-  ai: [
-    'ai.dev',
-    'lmarena.ai',
-    'augmentcode.com',
-    'v0.dev',
-    'v0.app',
-  ],
-  // 仅保留 Sukka 国内列表 + MetaCubeX geolocation-cn 均未收录的极少数非 .cn 国内站点
-  cnDirect: [
-    'jianying.com',
-    '123684.com',
-    'poizon.com',
-    'qunar.com',
-  ],
-  appleTestFlight: ['testflight.apple.com'],
-  appleDeveloper: [
-    'developer.apple.com',
-    'devimages-cdn.apple.com',
-    'devstreaming-cdn.apple.com',
-  ],
-  egernAppleCdn: ['mzstatic.com'],
 };
 
 export const FLCLASH_BASE = {
@@ -205,7 +161,7 @@ export const FLCLASH_BASE = {
     enable: true,
     'cache-algorithm': 'arc',
     ipv6: false,
-    listen: '0.0.0.0:1053',
+    listen: '127.0.0.1:1053',
     'enhanced-mode': 'fake-ip',
     'fake-ip-range': '198.18.0.1/16',
     'fake-ip-filter-mode': 'blacklist',

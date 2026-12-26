@@ -1,18 +1,8 @@
 #!/usr/bin/env node
 /**
- * Mihomo 真核心校验脚本（零第三方依赖，仅使用 Node.js 内置模块）
- *
- * 使用真实的 `mihomo -t` 对所有 FlClash 产物执行端到端解析与规则集加载校验：
- * 1. `flclash/profiles/{full,default,lite}.yaml`
- *    - 仅在临时副本中将占位符 `AllNodes` 替换为本地 mock 节点文件，并将 `rule-providers` 的
- *      拉取策略改为 `DIRECT`（使 `mihomo -t` 能直连下载并解析真实 `.mrs`/`.txt` 规则集）
- * 2. `flclash/overrides/{full,default,lite}.js`
- *    - 在隔离 VM 沙箱中分别对「含 ✨ 全品类订阅」与「无 ✨ 裁剪空组订阅」执行 `main(config)`，
- *      将输出的完整配置交由真实 `mihomo -t` 校验（Go RE2 正则、DNS 策略、规则语法与 `.mrs` 加载）
- *
- * 用法：
- *   npm run test:mihomo
- *   MIHOMO_BIN=/path/to/mihomo node scripts/verify-mihomo.mjs
+ * 共用模拟订阅，检查 FlClash 原始产物（Concord 桌面和 Android）
+ * 以及 README 中的标准 Mihomo 兼容模式（url-test）。
+ * npm run test:concord / npm run test:mihomo
  */
 
 import { execFileSync } from 'node:child_process';
@@ -28,7 +18,8 @@ import { EDITIONS } from '../shared/editions.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const MIHOMO_BIN = process.env.MIHOMO_BIN || 'mihomo';
+const concord = process.argv.includes('--concord');
+const binary = concord ? process.env.CONCORD_BIN || 'concord' : process.env.MIHOMO_BIN || 'mihomo';
 
 // 覆盖所有地区/特性/精选/高倍/信息过滤分支的合法 Mihomo 测试节点（使用 RFC 5737 保留网段）
 const MOCK_PROXIES_FULL = [
@@ -131,18 +122,18 @@ const MOCK_PROXIES_PRUNED = MOCK_PROXIES_FULL.filter((p) =>
   ['剩余流量：100 GB', '🇭🇰 香港 01', '東京 01', '洛杉矶 01'].includes(p.name),
 );
 
-function runMihomoTest(tmpDir, configPath, label) {
-  try {
-    execFileSync(MIHOMO_BIN, ['-d', tmpDir, '-t', '-f', configPath], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    console.log(`  ✅ ${label}`);
-  } catch (err) {
-    console.error(`  ❌ ${label} 校验失败`);
-    if (err.stdout) console.error(err.stdout.trim());
-    if (err.stderr) console.error(err.stderr.trim());
-    throw err;
+function checkCore(tmpDir, configPath, label) {
+  const variants = concord
+    ? [['-t', '-c', configPath], ['-t', '-c', configPath, '--android']]
+    : [['-d', tmpDir, '-t', '-f', configPath]];
+  for (const args of variants) {
+    const output = execFileSync(binary, args, { cwd: tmpDir, encoding: 'utf8', timeout: 120000 });
+    if (concord) {
+      const { warnings, error } = JSON.parse(output);
+      const problems = warnings?.filter((entry) => entry.level !== 'info');
+      if (error || !problems || problems.length) throw new Error(label + ': ' + (error || JSON.stringify(problems)));
+    }
+    console.log('  ✅ ' + label + (args.includes('--android') ? ' Android' : ''));
   }
 }
 
@@ -158,11 +149,13 @@ function patchProfileForMihomoTest(yamlText, relPath) {
     throw new Error(`${relPath}: 未找到 rule-providers 锚点中的 proxy: 节点选择`);
   }
   patched = patched.replace(/^    proxy: 节点选择$/gm, '    proxy: DIRECT');
-  return patched;
+  if (!patched.includes('    type: smart')) throw new Error('模板缺少 Smart 组');
+  return patched.replace('    type: smart', '    type: url-test');
 }
 
 function runOverrideScript(relPath, proxies) {
-  const jsSource = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+  const jsSource = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8') +
+    (concord ? '' : '\nUSER_OPTIONS.useSmart = false;');
   const sandbox = { console };
   vm.createContext(sandbox);
   new vm.Script(jsSource, { filename: relPath }).runInContext(sandbox);
@@ -174,25 +167,14 @@ function runOverrideScript(relPath, proxies) {
     if (rp.proxy !== '节点选择') {
       throw new Error(`${relPath}: rule-provider[${name}] 预期 proxy 为 节点选择，实际为 ${rp.proxy}`);
     }
-    rp.proxy = 'DIRECT';
+    if (!concord) rp.proxy = 'DIRECT';
   }
   return result;
 }
 
 function main() {
-  let versionLine;
-  try {
-    versionLine = execFileSync(MIHOMO_BIN, ['-v'], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
-  } catch (err) {
-    console.error(
-      `❌ 无法执行 Mihomo 二进制 (${MIHOMO_BIN}): ${err.message}\n` +
-        '   请先安装 mihomo 或通过 MIHOMO_BIN=/path/to/mihomo 指定路径后再运行。',
-    );
-    process.exit(1);
-  }
-
-  console.log(`\n使用真核心校验 FlClash 产物：${versionLine}\n`);
-
+  if (!concord) console.log(execFileSync(binary, ['-v'], { encoding: 'utf8' }).split('\n')[0]);
+  console.log(concord ? 'Concord 桌面与 Android' : '标准 Mihomo 兼容模式');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-profiles-mihomo-'));
   try {
     // 写入 mock proxy-provider（YAML 1.2 原生兼容 JSON）
@@ -204,7 +186,7 @@ function main() {
       'utf8',
     );
 
-    // 优先校验 full 版以一次性缓存全部 25 个 .mrs/.txt 规则集，后续版本直接复用缓存
+    // 优先校验 full 版，复用已下载的规则集
     const orderedEditions = [
       ...EDITIONS.filter((e) => e.id === 'full'),
       ...EDITIONS.filter((e) => e.id !== 'full'),
@@ -214,25 +196,28 @@ function main() {
       // 1. 校验 YAML 模板
       const profileRel = `flclash/profiles/${edition.id}.yaml`;
       const profileYaml = fs.readFileSync(path.join(ROOT_DIR, profileRel), 'utf8');
-      const patchedProfile = patchProfileForMihomoTest(profileYaml, profileRel);
+      const patchedProfile = concord
+        ? profileYaml.replace(SUB_STORE_PLACEHOLDER, 'https://example.invalid/subscription')
+        : patchProfileForMihomoTest(profileYaml, profileRel);
       const tmpProfile = path.join(tmpDir, `profile-${edition.id}.yaml`);
       fs.writeFileSync(tmpProfile, patchedProfile, 'utf8');
-      runMihomoTest(tmpDir, tmpProfile, `${profileRel} (template)`);
+      checkCore(tmpDir, tmpProfile, `${profileRel} (template)`);
 
       // 2. 校验覆写脚本（含 ✨ 全品类 + 无 ✨ 空组裁剪）
       const overrideRel = `flclash/overrides/${edition.id}.js`;
       for (const [variant, proxies] of [
         ['with-star', MOCK_PROXIES_FULL],
         ['pruned-no-star', MOCK_PROXIES_PRUNED],
+        ['collision', [{ ...MOCK_PROXIES_FULL[2], name: '节点选择' }, MOCK_PROXIES_FULL[2]]],
       ]) {
         const cfg = runOverrideScript(overrideRel, proxies);
         const tmpOverride = path.join(tmpDir, `override-${edition.id}-${variant}.yaml`);
         fs.writeFileSync(tmpOverride, JSON.stringify(cfg, null, 2), 'utf8');
-        runMihomoTest(tmpDir, tmpOverride, `${overrideRel} (${variant})`);
+        checkCore(tmpDir, tmpOverride, `${overrideRel} (${variant})`);
       }
     }
 
-    console.log('\n✅ 全部 FlClash 模板与覆写脚本均通过真实 Mihomo 核心校验\n');
+    console.log('\n✅ 全部模板与覆写脚本通过当前内核校验\n');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

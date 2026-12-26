@@ -1,22 +1,24 @@
 /**
  * =============================================================================
- * FlClash (Mihomo) 独立覆写脚本 - 精简版 (Lite)
- * 版本定位：极简低内存：4 个可见场景组 + 核心地区组，规则层自动直连微软与 Apple 国内
+ * FlClash (Concord) 独立覆写脚本 - 精简版 (Lite)
+ * 版本定位：6 个可见组，AI 服务、国际媒体可单独选择出口
  * 自动生成自 shared/（通过 node scripts/build.mjs 构建），可直接单文件复用
  *
- * 兼容客户端：FlClash / Clash Verge Rev / Mihomo Party（标准 function main(config)）
+ * FlClash 0.9.6+ 使用 Smart。标准 Mihomo 客户端请将 useSmart 改为 false。
  * 特性：
  * - 不依赖 Sub-Store，兼容普通平铺订阅与 proxy-providers 订阅（include-all: true）
  * - 自动移除已废弃顶层 global-client-fingerprint，并为缺失指纹的 TLS 节点补默认指纹
- * - 自动检测订阅是否包含精选标识节点（默认 ✨），有则生成「精选节点」并置顶 AI 服务，无则自动跳过
- * - 支持自动裁剪无匹配节点的空地区/特性分组（纯平铺订阅生效，彻底消除 COMPATIBLE 空卡片）
+ * - 纯平铺订阅中检测到精选标识（默认 ✨）时，AI 服务优先使用手动选择的精选节点
+ * - 纯平铺订阅中裁剪空地区与特性分组，远程订阅保留候选分组
  * =============================================================================
  */
 
 const USER_OPTIONS = {
+  // Concord 支持 Smart。标准 Mihomo 设为 false 使用 url-test。
+  useSmart: true,
   // 精选节点匹配正则（纯 Go RE2，如 '✨'；设为 '' 可禁用精选分组）
   starPattern: '✨',
-  // 精选分组开关：'auto' 自动检测平铺节点 | 'always' 强制生成（纯 proxy-providers 场景） | 'never' 禁用
+  // 精选分组开关：'auto' 检测平铺节点，含 provider 时保留 | 'always' 强制生成 | 'never' 禁用
   starGroupMode: 'auto',
   // 自动裁剪无匹配节点的空地区/特性分组（仅对纯平铺订阅生效；含 proxy-providers 时自动保留）
   pruneEmptyGroups: true,
@@ -38,13 +40,8 @@ const USER_OPTIONS = {
 const CONFIG_DATA = {
   "patterns": {
     "infoCore": "剩余|流量|到期|过期|重置|官网|失联|防失联|群组|频道|通知|套餐|续费|Expire|Traffic|Reset|Remain",
-    "highMultiplierCore": "高倍|高倍率|(?:^|[^0-9.])(?:1\\.[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)\\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\\s*(?:1\\.[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)(?:[^0-9.]|$)",
-    "regions": {
-      "hk": "(?i)香港|深港|沪港|广港|粤港|🇭🇰|(^|[^A-Za-z])(HK|HKG|Hong\\s?Kong)([^A-Za-z]|$)",
-      "jp": "(?i)日本|东京|東京|大阪|沪日|京日|广日|深日|🇯🇵|(^|[^A-Za-z])(JP|JPN|Japan|Tokyo|Osaka)([^A-Za-z]|$)",
-      "sg": "(?i)新加坡|狮城|獅城|广新|深新|🇸🇬|(^|[^A-Za-z])(SG|SGP|Singapore)([^A-Za-z]|$)",
-      "us": "(?i)美国|美國|洛杉矶|洛杉磯|圣何塞|聖何塞|西雅图|西雅圖|硅谷|矽谷|达拉斯|達拉斯|纽约|紐約|沪美|广美|深美|🇺🇸|(^|[^A-Za-z])(US|USA|United\\s?States|America|Los\\s?Angeles|San\\s?Jose|Seattle|Silicon|Dallas|New\\s?York)([^A-Za-z]|$)"
-    }
+    "highMultiplierCore": "高倍|高倍率|(?:^|[^0-9.])(?:1\\.0*[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)\\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\\s*(?:1\\.0*[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)(?:[^0-9.]|$)",
+    "regions": {}
   },
   "healthCheck": {
     "url": "https://www.gstatic.com/generate_204",
@@ -106,7 +103,7 @@ const CONFIG_DATA = {
     "enable": true,
     "cache-algorithm": "arc",
     "ipv6": false,
-    "listen": "0.0.0.0:1053",
+    "listen": "127.0.0.1:1053",
     "enhanced-mode": "fake-ip",
     "fake-ip-range": "198.18.0.1/16",
     "fake-ip-filter-mode": "blacklist",
@@ -158,15 +155,11 @@ const CONFIG_DATA = {
       "rule-set:private_domain": [
         "system"
       ],
-      "apple-relay.apple.com,apple-relay.mask.apple-dns.net,gspe1-ssl.ls.apple.com,guzzoni.apple.com,smoot.apple.com,apple-relay.cloudflare.com,apple-relay.fastly-edge.com,cp4.cloudflare.com": [
+      "rule-set:ai,ai_meta,apple_intelligence,streaming,youtube,dev": [
         "https://1.1.1.1/dns-query",
         "https://8.8.8.8/dns-query"
       ],
-      "testflight.apple.com,developer.apple.com,devimages-cdn.apple.com,devstreaming-cdn.apple.com": [
-        "https://1.1.1.1/dns-query",
-        "https://8.8.8.8/dns-query"
-      ],
-      "rule-set:apple_cdn,apple_cn,cn_domain": [
+      "rule-set:apple_cdn,apple_cn,apple_services,microsoft_cdn,game_download,game_cdn,games_cn,domestic_cdn,cn_domain": [
         "https://dns.alidns.com/dns-query",
         "https://doh.pub/dns-query"
       ]
@@ -182,10 +175,6 @@ const CONFIG_DATA = {
       "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Global.png",
       "proxies": [
         "自动选择",
-        "香港节点",
-        "日本节点",
-        "新加坡节点",
-        "美国节点",
         "精选节点",
         "所有节点",
         "DIRECT"
@@ -195,66 +184,20 @@ const CONFIG_DATA = {
       "id": "auto",
       "name": "自动选择",
       "kind": "pool",
-      "type": "url-test",
+      "type": "smart",
       "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Auto.png",
       "poolRole": "auto",
-      "interval": 600,
+      "interval": 900,
       "tolerance": 100
     },
     {
       "id": "star",
       "name": "精选节点",
       "kind": "pool",
-      "type": "url-test",
+      "type": "select",
       "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Static.png",
       "poolRole": "star",
-      "interval": 1800,
-      "tolerance": 100,
       "optionalStar": true
-    },
-    {
-      "id": "hk",
-      "name": "香港节点",
-      "kind": "pool",
-      "type": "url-test",
-      "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png",
-      "poolRole": "region",
-      "regionKey": "hk",
-      "interval": 1800,
-      "tolerance": 100
-    },
-    {
-      "id": "jp",
-      "name": "日本节点",
-      "kind": "pool",
-      "type": "url-test",
-      "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/JP.png",
-      "poolRole": "region",
-      "regionKey": "jp",
-      "interval": 1800,
-      "tolerance": 100
-    },
-    {
-      "id": "sg",
-      "name": "新加坡节点",
-      "kind": "pool",
-      "type": "url-test",
-      "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/SG.png",
-      "poolRole": "region",
-      "regionKey": "sg",
-      "interval": 1800,
-      "tolerance": 100
-    },
-    {
-      "id": "us",
-      "name": "美国节点",
-      "kind": "pool",
-      "type": "url-test",
-      "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/US.png",
-      "poolRole": "region",
-      "regionKey": "us",
-      "interval": 1800,
-      "tolerance": 100
     },
     {
       "id": "ai",
@@ -263,11 +206,8 @@ const CONFIG_DATA = {
       "type": "select",
       "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/OpenAI.png",
       "proxies": [
-        "精选节点",
-        "美国节点",
-        "日本节点",
-        "新加坡节点",
         "节点选择",
+        "精选节点",
         "所有节点"
       ]
     },
@@ -278,23 +218,9 @@ const CONFIG_DATA = {
       "type": "select",
       "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Streaming.png",
       "proxies": [
-        "新加坡节点",
-        "日本节点",
-        "香港节点",
-        "美国节点",
         "节点选择",
-        "自动选择"
-      ]
-    },
-    {
-      "id": "final",
-      "name": "漏网之鱼",
-      "kind": "scenario",
-      "type": "select",
-      "icon": "https://cdn.jsdelivr.net/gh/Orz-3/mini@master/Color/Final.png",
-      "proxies": [
-        "节点选择",
-        "全球直连"
+        "自动选择",
+        "所有节点"
       ]
     },
     {
@@ -413,6 +339,60 @@ const CONFIG_DATA = {
       "url": "https://ruleset.skk.moe/Clash/non_ip/stream.txt",
       "path": "./rulesets/streaming.txt"
     },
+    "youtube": {
+      "type": "http",
+      "behavior": "domain",
+      "format": "mrs",
+      "interval": 86400,
+      "proxy": "节点选择",
+      "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/youtube.mrs",
+      "path": "./rulesets/youtube.mrs"
+    },
+    "game_download": {
+      "type": "http",
+      "behavior": "domain",
+      "format": "text",
+      "interval": 43200,
+      "proxy": "节点选择",
+      "url": "https://ruleset.skk.moe/Clash/domainset/game-download.txt",
+      "path": "./rulesets/game_download.txt"
+    },
+    "game_cdn": {
+      "type": "http",
+      "behavior": "domain",
+      "format": "mrs",
+      "interval": 86400,
+      "proxy": "节点选择",
+      "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-game-platforms-download.mrs",
+      "path": "./rulesets/game_cdn.mrs"
+    },
+    "games_cn": {
+      "type": "http",
+      "behavior": "domain",
+      "format": "mrs",
+      "interval": 86400,
+      "proxy": "节点选择",
+      "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-games@cn.mrs",
+      "path": "./rulesets/games_cn.mrs"
+    },
+    "games": {
+      "type": "http",
+      "behavior": "domain",
+      "format": "mrs",
+      "interval": 86400,
+      "proxy": "节点选择",
+      "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-games-!cn.mrs",
+      "path": "./rulesets/games.mrs"
+    },
+    "dev": {
+      "type": "http",
+      "behavior": "domain",
+      "format": "mrs",
+      "interval": 86400,
+      "proxy": "节点选择",
+      "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-dev.mrs",
+      "path": "./rulesets/dev.mrs"
+    },
     "microsoft": {
       "type": "http",
       "behavior": "domain",
@@ -440,14 +420,23 @@ const CONFIG_DATA = {
       "url": "https://ruleset.skk.moe/Clash/non_ip/apple_cn.txt",
       "path": "./rulesets/apple_cn.txt"
     },
-    "proxy_domain": {
+    "apple_services": {
       "type": "http",
-      "behavior": "domain",
-      "format": "mrs",
-      "interval": 86400,
+      "behavior": "classical",
+      "format": "text",
+      "interval": 43200,
       "proxy": "节点选择",
-      "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.mrs",
-      "path": "./rulesets/proxy_domain.mrs"
+      "url": "https://ruleset.skk.moe/Clash/non_ip/apple_services.txt",
+      "path": "./rulesets/apple_services.txt"
+    },
+    "domestic_cdn": {
+      "type": "http",
+      "behavior": "classical",
+      "format": "text",
+      "interval": 43200,
+      "proxy": "节点选择",
+      "url": "https://ruleset.skk.moe/Clash/non_ip/domestic_cdn.txt",
+      "path": "./rulesets/domestic_cdn.txt"
     },
     "cn_domain": {
       "type": "http",
@@ -458,6 +447,15 @@ const CONFIG_DATA = {
       "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs",
       "path": "./rulesets/cn_domain.mrs"
     },
+    "proxy_domain": {
+      "type": "http",
+      "behavior": "domain",
+      "format": "mrs",
+      "interval": 86400,
+      "proxy": "节点选择",
+      "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.mrs",
+      "path": "./rulesets/proxy_domain.mrs"
+    },
     "cn_ip": {
       "type": "http",
       "behavior": "ipcidr",
@@ -466,6 +464,15 @@ const CONFIG_DATA = {
       "proxy": "节点选择",
       "url": "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.mrs",
       "path": "./rulesets/cn_ip.mrs"
+    },
+    "microsoft_cdn": {
+      "type": "http",
+      "behavior": "classical",
+      "format": "text",
+      "interval": 43200,
+      "proxy": "节点选择",
+      "url": "https://ruleset.skk.moe/Clash/non_ip/microsoft_cdn.txt",
+      "path": "./rulesets/microsoft_cdn.txt"
     }
   },
   "preCustomRules": [
@@ -474,6 +481,8 @@ const CONFIG_DATA = {
     "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
     "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
     "IP-CIDR,119.29.29.29/32,DIRECT,no-resolve",
+    "IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",
+    "IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
     "IP-CIDR,1.1.1.1/32,节点选择,no-resolve",
     "IP-CIDR,8.8.8.8/32,节点选择,no-resolve"
   ],
@@ -489,30 +498,25 @@ const CONFIG_DATA = {
     "RULE-SET,ai,AI 服务",
     "RULE-SET,ai_meta,AI 服务",
     "RULE-SET,apple_intelligence,AI 服务",
-    "DOMAIN-SUFFIX,ai.dev,AI 服务",
-    "DOMAIN-SUFFIX,lmarena.ai,AI 服务",
-    "DOMAIN-SUFFIX,augmentcode.com,AI 服务",
-    "DOMAIN-SUFFIX,v0.dev,AI 服务",
-    "DOMAIN-SUFFIX,v0.app,AI 服务",
     "RULE-SET,telegram_domain,节点选择",
     "RULE-SET,telegram_ip,节点选择,no-resolve",
     "RULE-SET,streaming,国际媒体",
+    "RULE-SET,youtube,国际媒体",
+    "RULE-SET,game_download,DIRECT",
+    "RULE-SET,game_cdn,DIRECT",
+    "RULE-SET,games_cn,DIRECT",
+    "RULE-SET,games,节点选择",
+    "RULE-SET,dev,节点选择",
     "RULE-SET,microsoft,DIRECT",
-    "DOMAIN-SUFFIX,testflight.apple.com,节点选择",
-    "DOMAIN-SUFFIX,developer.apple.com,节点选择",
-    "DOMAIN-SUFFIX,devimages-cdn.apple.com,节点选择",
-    "DOMAIN-SUFFIX,devstreaming-cdn.apple.com,节点选择",
     "RULE-SET,apple_cdn,DIRECT",
     "RULE-SET,apple_cn,DIRECT",
-    "RULE-SET,proxy_domain,节点选择",
+    "RULE-SET,apple_services,DIRECT",
+    "RULE-SET,domestic_cdn,全球直连",
     "RULE-SET,cn_domain,全球直连",
-    "DOMAIN-SUFFIX,jianying.com,全球直连",
-    "DOMAIN-SUFFIX,123684.com,全球直连",
-    "DOMAIN-SUFFIX,poizon.com,全球直连",
-    "DOMAIN-SUFFIX,qunar.com,全球直连",
     "DOMAIN-SUFFIX,cn,全球直连",
+    "RULE-SET,proxy_domain,节点选择",
     "RULE-SET,cn_ip,全球直连",
-    "MATCH,漏网之鱼"
+    "MATCH,节点选择"
   ]
 };
 
@@ -612,140 +616,120 @@ function hasAnyMatchingProxy(proxies, filterPattern, excludePattern) {
   return false;
 }
 
+// 仅重命名与策略组冲突的平铺节点，保留已有链式代理引用。
+function disambiguateProxyNames(config) {
+  if (!Array.isArray(config.proxies)) return;
+  const used = Object.create(null);
+  const reserved = Object.create(null);
+  const renamed = Object.create(null);
+  for (const def of CONFIG_DATA.groupDefs) reserved[def.name] = true;
+  for (const p of config.proxies) if (p && p.name) used[p.name] = true;
+  for (const p of config.proxies) {
+    if (!p || !reserved[p.name]) continue;
+    const old = p.name;
+    let name = old + ' (订阅)';
+    let n = 2;
+    while (used[name] || reserved[name]) name = old + ' (订阅 ' + n++ + ')';
+    used[name] = true;
+    renamed[old] = name;
+    p.name = name;
+  }
+  for (const p of config.proxies) {
+    if (p && renamed[p['dialer-proxy']]) p['dialer-proxy'] = renamed[p['dialer-proxy']];
+  }
+}
+
 function buildProxyGroups(config, hasStarNodes, starPattern, excludeInfo) {
   const hc = CONFIG_DATA.healthCheck;
   const pt = CONFIG_DATA.patterns;
   const infoClause = excludeInfo ? pt.infoCore : '';
-  const starClause = hasStarNodes ? starPattern : '';
-  const hasProviders =
-    config['proxy-providers'] &&
-    typeof config['proxy-providers'] === 'object' &&
-    Object.keys(config['proxy-providers']).length > 0;
-  const canPruneEmpty =
-    Boolean(USER_OPTIONS.pruneEmptyGroups) &&
-    !hasProviders &&
-    Array.isArray(config.proxies) &&
-    config.proxies.length > 0;
-  const forceStar = String(USER_OPTIONS.starGroupMode || 'auto').toLowerCase() === 'always';
-
-  const candidates = [];
-  const removedNames = Object.create(null);
-  if (!hasStarNodes) {
-    removedNames['精选节点'] = true;
+  const hasProviders = Object.keys(config['proxy-providers'] || {}).length > 0;
+  const flat = !hasProviders && Array.isArray(config.proxies) && config.proxies.length > 0;
+  const canPrune = flat && USER_OPTIONS.pruneEmptyGroups;
+  const mode = String(USER_OPTIONS.starGroupMode || 'auto').toLowerCase();
+  const keepStar = hasStarNodes || (hasProviders && starPattern && mode !== 'never');
+  const regular = joinRe2Exclude([infoClause, starPattern, pt.highMultiplierCore]);
+  const removed = Object.create(null);
+  const referenced = Object.create(null);
+  const groups = [];
+  // 用户显式引用的空池保留并拒绝空池流量，避免产生悬空规则或静默直连。
+  if (Array.isArray(USER_OPTIONS.customRules)) {
+    for (const rule of USER_OPTIONS.customRules) {
+      const fields = String(rule).split(',').map((s) => s.trim());
+      if (fields[fields.length - 1] === 'no-resolve') fields.pop();
+      referenced[fields[fields.length - 1]] = true;
+    }
   }
 
-  // 第一阶段：构造候选分组，并识别纯平铺订阅下的空节点池
-  for (let i = 0; i < CONFIG_DATA.groupDefs.length; i++) {
-    const def = CONFIG_DATA.groupDefs[i];
-    if (def.optionalStar && !hasStarNodes) continue;
-
-    const group = {
-      name: def.name,
-      type: def.type,
-      icon: def.icon,
-    };
-
-    if (def.hidden) {
-      group.hidden = true;
+  for (const def of CONFIG_DATA.groupDefs) {
+    const group = { name: def.name, type: def.type, icon: def.icon };
+    if (def.hidden) group.hidden = true;
+    if (def.kind !== 'pool') {
+      group.proxies = def.proxies.slice();
+      groups.push(group);
+      continue;
     }
-
-    if (def.kind === 'scenario' || def.kind === 'system') {
-      group.proxies = def.proxies.slice();
-    } else if (def.kind === 'composite-pool') {
-      group.proxies = def.proxies.slice();
+    if (def.optionalStar && !keepStar) {
+      removed[def.name] = true;
+      if (referenced[def.name]) groups.push({ ...group, hidden: true, proxies: ['REJECT'] });
+      continue;
+    }
+    group['include-all'] = true;
+    group['empty-fallback'] = 'REJECT';
+    let exclude = joinRe2Exclude([infoClause]);
+    switch (def.poolRole) {
+      case 'auto':
+        if (!USER_OPTIONS.useSmart) group.type = 'url-test';
+        exclude = regular;
+        break;
+      case 'region':
+        group.filter = pt.regions[def.regionKey];
+        exclude = regular;
+        break;
+      case 'star':
+        group.filter = starPattern;
+        break;
+      case 'other':
+        exclude = joinRe2Exclude([infoClause, starPattern, pt.highMultiplierCore, pt.otherExcludeCore]);
+        break;
+      case 'residential':
+        group.filter = pt.residential;
+        break;
+      case 'highMultiplier':
+        group.filter = pt.highMultiplier;
+        break;
+    }
+    if (exclude) group['exclude-filter'] = exclude;
+    if (group.type === 'smart' || group.type === 'url-test') {
       group.url = hc.url;
       group['expected-status'] = hc.expectedStatus;
       group.interval = def.interval;
+      group.tolerance = def.tolerance;
       group.timeout = hc.timeout;
       group.lazy = hc.lazy;
-    } else if (def.kind === 'pool') {
-      group['include-all'] = true;
-
-      if (def.poolRole === 'auto') {
-        const ex = joinRe2Exclude([infoClause, starClause, pt.highMultiplierCore]);
-        if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.tolerance = def.tolerance;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
-      } else if (def.poolRole === 'star') {
-        group.filter = starPattern;
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.tolerance = def.tolerance;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
-      } else if (def.poolRole === 'region') {
-        group.filter = pt.regions[def.regionKey];
-        const ex = joinRe2Exclude([infoClause, starClause]);
-        if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.tolerance = def.tolerance;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
-      } else if (def.poolRole === 'other') {
-        const ex = joinRe2Exclude([infoClause, starClause, pt.otherExcludeCore]);
-        if (ex) group['exclude-filter'] = ex;
-      } else if (def.poolRole === 'residential') {
-        group.filter = pt.residential;
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-      } else if (def.poolRole === 'highMultiplier') {
-        group.filter = pt.highMultiplier;
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-      } else if (def.poolRole === 'all') {
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-      }
-
-      const prunable =
-        canPruneEmpty &&
-        def.poolRole !== 'all' &&
-        !(def.poolRole === 'star' && forceStar);
-      if (prunable && !hasAnyMatchingProxy(config.proxies, group.filter, group['exclude-filter'])) {
-        removedNames[def.name] = true;
-        continue;
-      }
     }
-
-    candidates.push({ def, group });
+    // 自动选择始终保留。若只剩高倍节点，由用户明确选择，不能自动切到所有节点。
+    if (canPrune && def.poolRole !== 'all' && def.poolRole !== 'auto' &&
+        !(def.optionalStar && mode === 'always') &&
+        !hasAnyMatchingProxy(config.proxies, group.filter, exclude)) {
+      removed[def.name] = true;
+      if (!referenced[def.name]) continue;
+      group.hidden = true;
+    }
+    groups.push(group);
   }
 
-  // 第二阶段：检查复合节点池（如「故障转移」），若所引用的地区组全部被裁剪则一并移除
-  for (let i = 0; i < candidates.length; i++) {
-    const item = candidates[i];
-    if (item.def.kind === 'composite-pool') {
-      item.group.proxies = item.group.proxies.filter((name) => !removedNames[name]);
-      if (item.group.proxies.length === 0) {
-        removedNames[item.def.name] = true;
-      }
-    }
+  for (const group of groups) {
+    if (!group.proxies) continue;
+    group.proxies = group.proxies.filter((name) => !removed[name]);
+    if (!canPrune) continue;
+    let preferred;
+    if (group.name === 'AI 服务') preferred = hasStarNodes && mode !== 'always' ? '精选节点' : '美国节点';
+    if (group.name === '国际媒体' || group.name === '电报消息') preferred = '新加坡节点';
+    const i = group.proxies.indexOf(preferred);
+    if (i > 0) group.proxies.unshift(group.proxies.splice(i, 1)[0]);
   }
-
-  // 第三阶段：输出最终策略组并同步清理所有引用
-  const result = [];
-  for (let i = 0; i < candidates.length; i++) {
-    const item = candidates[i];
-    if (removedNames[item.def.name]) continue;
-
-    if (item.def.kind === 'scenario' || item.def.kind === 'system') {
-      item.group.proxies = item.group.proxies.filter((name) => !removedNames[name]);
-      if (item.group.proxies.length === 0) {
-        item.group.proxies = item.def.name === '节点选择' ? ['所有节点', 'DIRECT'] : ['节点选择', '所有节点'];
-      }
-    }
-    result.push(item.group);
-  }
-
-  return result;
+  return groups;
 }
 
 function buildRuleProviders() {
@@ -794,9 +778,10 @@ function main(config) {
   const enableIpv6 = Boolean(USER_OPTIONS.ipv6);
 
   // 1. 删除已废弃的顶层指纹键，并为缺失指纹的 TLS 节点补默认指纹
+  disambiguateProxyNames(config);
   patchProxyFingerprints(config, USER_OPTIONS.defaultFingerprint);
 
-  // 2. 自动检测是否包含精选标识节点（无则跳过精选节点分组，避免 COMPATIBLE）
+  // 2. 检查平铺订阅中的精选标识，远程 provider 交给内核筛选
   const hasStarNodes = detectHasStarNodes(config, starPattern, excludeInfo);
 
   // 3. 写入核心运行参数（不强行覆盖客户端管理的 mixed-port / allow-lan / tun）

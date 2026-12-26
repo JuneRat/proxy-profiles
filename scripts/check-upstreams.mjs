@@ -5,7 +5,8 @@
  * 自动从 `shared/` 提取全部远程 URL 并校验：
  * 1. 所有 FlClash 规则集、Egern 规则集、GeoIP 数据库与策略组图标均可访问（HTTP 200 且非空）
  * 2. 所有 Egern 文本规则集不含缺失 `no-resolve` 的裸 IP-CIDR 规则（防止意外触发 DNS 解析）
- * 3. 各版本 Egern 远程纯文本规则总体积低于 iOS 50 MB Jetsam 警戒预算
+ * 3. 各版本 Egern 纯文本规则总体积不超过项目预算
+ * 4. 用下载的真实规则核对常用域名的首个命中策略（FlClash 需 MIHOMO_BIN 解码 MRS）
  *
  * 用法：
  *   node scripts/check-upstreams.mjs
@@ -14,12 +15,13 @@
 import { EGERN_BASE, ICONS } from '../shared/common.mjs';
 import { EGERN_RULESETS, FLCLASH_RULE_PROVIDERS } from '../shared/rulesets.mjs';
 import { EDITIONS } from '../shared/editions.mjs';
+import { checkRouting } from './check-routing.mjs';
 
 const REQUEST_TIMEOUT_MS = 25000;
 const MAX_RETRIES = 2;
 const CONCURRENCY = 4;
 
-// Egern 各版本纯文本规则总大小警戒阈值（KB），防止上游规则暴涨触发 iOS 50 MB Jetsam
+// Egern 各版本纯文本规则总大小警戒阈值（KB），不等于运行时内存用量
 const EGERN_TEXT_BUDGET_KB = {
   lite: 450,
   default: 550,
@@ -80,16 +82,6 @@ function inspectClassicalText(text) {
   return { ruleCount, bareIpLines };
 }
 
-function collectEgernEditionKeys(edition) {
-  const keys = new Set(['apple_intelligence', 'lan', ...edition.egern.chinaDnsRuleSets]);
-  for (const section of edition.egern.ruleSections) {
-    for (const r of section.rules) {
-      if (r.type === 'rule_set' && r.key) keys.add(r.key);
-    }
-  }
-  return [...keys];
-}
-
 async function main() {
   const failures = [];
 
@@ -121,9 +113,11 @@ async function main() {
   });
 
   const egernSizeByKey = new Map();
+  const downloads = new Map();
   const ruleChecks = await runPool([...urlEntries.values()], async (entry) => {
     try {
       const { bytes, buf } = await fetchWithRetry(entry.url, 'GET');
+      if (entry.kind !== 'geoip') downloads.set(entry.url, buf);
       if (bytes <= 0) {
         failures.push(`空响应: ${entry.url}`);
       }
@@ -168,7 +162,7 @@ async function main() {
   // 3. 统计各版本 Egern 远程纯文本规则总体积并对比预算
   const editionReports = [];
   for (const edition of EDITIONS) {
-    const keys = collectEgernEditionKeys(edition);
+    const keys = edition.egern.ruleProviders;
     let totalKb = 0;
     let totalRules = 0;
     for (const k of keys) {
@@ -197,13 +191,18 @@ async function main() {
     );
   }
 
+  if (ruleChecks.every((result) => result.ok || result.entry.kind === 'geoip')) {
+    if (!process.env.MIHOMO_BIN) console.log('  未指定 MIHOMO_BIN，跳过 FlClash MRS 域名匹配检查');
+    checkRouting(downloads, failures, process.env.MIHOMO_BIN);
+  }
+
   if (failures.length > 0) {
     console.error('\n❌ 发现异常：');
     for (const msg of failures) console.error(`  - ${msg}`);
     process.exit(1);
   }
 
-  console.log('\n✅ 所有上游规则源、图标、no-resolve 安全性与 Egern 内存体积预算巡检全部通过\n');
+  console.log('\n✅ 上游规则源、图标、no-resolve、Egern 文本体积和域名匹配巡检通过\n');
 }
 
 main();

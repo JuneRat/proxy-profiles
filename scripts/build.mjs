@@ -7,6 +7,7 @@
  *   node scripts/build.mjs --check  # 检查磁盘产物是否与 shared/ 一致，并执行全量校验
  */
 
+import { deepStrictEqual } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -16,7 +17,6 @@ import {
   CUSTOM_RULE_REPO_PLACEHOLDER,
   DNS,
   EGERN_BASE,
-  EXTRA_DOMAINS,
   FLCLASH_BASE,
   HEALTH_CHECK,
   SUB_STORE_PLACEHOLDER,
@@ -120,7 +120,7 @@ function renderFlclashProfileYaml(edition) {
 
   push(
     '# ==============================================================================',
-    `# FlClash (Mihomo) ${edition.label} 配置模板（自动生成自 shared/，请勿手动编辑）`,
+    `# FlClash (Concord) ${edition.label} 配置模板（自动生成自 shared/，请勿手动编辑）`,
     `# 版本定位：${edition.summary}`,
     '# 订阅链接通过 `scripts/substore-inject.js` 注入（建议 #target=ClashMeta）',
     '# ==============================================================================',
@@ -224,8 +224,7 @@ function renderFlclashProfileYaml(edition) {
   // dns
   const captiveKey = DNS.captiveDomains.join(',');
   const localKey = [...DNS.localSuffixes.map((s) => `*.${s}`), ...DNS.localExact].join(',');
-  const appleIntKey = DNS.appleIntelligenceExactDomains.join(',');
-  const appleDevKey = DNS.appleDevDomains.join(',');
+  const globalRuleSetKey = `rule-set:${edition.flclash.globalDnsRuleSets.join(',')}`;
   const chinaRuleSetKey = `rule-set:${edition.flclash.chinaDnsRuleSets.join(',')}`;
 
   push(
@@ -267,10 +266,8 @@ function renderFlclashProfileYaml(edition) {
     '      - system',
     `    ${formatYamlKey('rule-set:private_domain')}:`,
     '      - system',
-    '    # Apple Intelligence / 开发域名用精确键置顶（优先级高于下方 rule-set）',
-    `    ${formatYamlKey(appleIntKey)}:`,
-    ...DNS.globalDoH.map((u) => `      - ${u}`),
-    `    ${formatYamlKey(appleDevKey)}:`,
+    '    # AI、国际媒体与开发规则优先于国内 CDN',
+    `    ${formatYamlKey(globalRuleSetKey)}:`,
     ...DNS.globalDoH.map((u) => `      - ${u}`),
     '    # Apple 与国内域名走国内加密 DoH',
     `    ${formatYamlKey(chinaRuleSetKey)}:`,
@@ -283,7 +280,10 @@ function renderFlclashProfileYaml(edition) {
     '# ------------------------------------------------------------------------------',
     '# 策略组',
     '# ------------------------------------------------------------------------------',
+  );
+  if (edition.groupOrder.includes('hk')) push(
     'x-region-group: &region_urltest',
+    '  empty-fallback: REJECT',
     '  type: url-test',
     '  use:',
     '    - AllNodes',
@@ -294,8 +294,8 @@ function renderFlclashProfileYaml(edition) {
     `  timeout: ${HEALTH_CHECK.timeoutMs}`,
     `  lazy: ${HEALTH_CHECK.lazy}`,
     '',
-    'proxy-groups:',
   );
+  push('proxy-groups:');
 
   for (let i = 0; i < edition.groupOrder.length; i++) {
     const groupId = edition.groupOrder[i];
@@ -304,13 +304,9 @@ function renderFlclashProfileYaml(edition) {
     if (groupId === 'proxy') {
       push('  # 主路由总开关');
     } else if (groupId === 'auto') {
-      push(
-        edition.groupOrder.includes('fallback')
-          ? '  # 自动测速与故障转移（自动选择排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）'
-          : '  # 自动测速（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）',
-      );
+      push('  # Smart 自动选择与地区组均排除精选和高倍率节点');
     } else if (groupId === 'star') {
-      push('  # 精选组（对含 ✨ 标记的候选节点自动测速选优）');
+      push('  # 通过 ✨ 筛选，手动选择具体节点');
     } else if (groupId === 'hk') {
       push('  # 地区自动分组（纯 Go RE2 正则）');
     } else if (groupId === 'residential') {
@@ -345,20 +341,6 @@ function renderFlclashProfileYaml(edition) {
         '    proxies:',
         ...proxies.map((p) => `      - ${p}`),
       );
-    } else if (spec.kind === 'composite-pool') {
-      const proxies = edition.groupPolicies[groupId];
-      push(
-        `  - name: ${spec.name}`,
-        `    type: ${spec.flclashType}`,
-        `    icon: ${spec.icon}`,
-        '    proxies:',
-        ...proxies.map((p) => `      - ${p}`),
-        `    url: ${HEALTH_CHECK.proxyTestUrl}`,
-        `    expected-status: ${HEALTH_CHECK.expectedStatus}`,
-        `    interval: ${spec.interval}`,
-        `    timeout: ${HEALTH_CHECK.timeoutMs}`,
-        `    lazy: ${HEALTH_CHECK.lazy}`,
-      );
     } else if (spec.kind === 'pool') {
       if (spec.useRegionAnchor) {
         const reg = flPatterns.regions[spec.regionKey];
@@ -376,6 +358,7 @@ function renderFlclashProfileYaml(edition) {
           `  - name: ${spec.name}`,
           `    type: ${spec.flclashType}`,
           `    icon: ${spec.icon}`,
+          '    empty-fallback: REJECT',
           '    use:',
           '      - AllNodes',
           `    exclude-filter: ${quoteYamlString(flPatterns.autoExclude)}`,
@@ -391,21 +374,17 @@ function renderFlclashProfileYaml(edition) {
           `  - name: ${spec.name}`,
           `    type: ${spec.flclashType}`,
           `    icon: ${spec.icon}`,
+          '    empty-fallback: REJECT',
           '    use:',
           '      - AllNodes',
           `    filter: ${quoteYamlString(flPatterns.star)}`,
-          `    url: ${HEALTH_CHECK.proxyTestUrl}`,
-          `    expected-status: ${HEALTH_CHECK.expectedStatus}`,
-          `    interval: ${spec.interval}`,
-          `    tolerance: ${spec.tolerance}`,
-          `    timeout: ${HEALTH_CHECK.timeoutMs}`,
-          `    lazy: ${HEALTH_CHECK.lazy}`,
         );
       } else if (spec.poolRole === 'other') {
         push(
           `  - name: ${spec.name}`,
           `    type: ${spec.flclashType}`,
           `    icon: ${spec.icon}`,
+          '    empty-fallback: REJECT',
           '    use:',
           '      - AllNodes',
           `    exclude-filter: ${quoteYamlString(flPatterns.otherExclude)}`,
@@ -415,6 +394,7 @@ function renderFlclashProfileYaml(edition) {
           `  - name: ${spec.name}`,
           `    type: ${spec.flclashType}`,
           `    icon: ${spec.icon}`,
+          '    empty-fallback: REJECT',
           '    use:',
           '      - AllNodes',
           `    filter: ${quoteYamlString(flPatterns.residential)}`,
@@ -424,6 +404,7 @@ function renderFlclashProfileYaml(edition) {
           `  - name: ${spec.name}`,
           `    type: ${spec.flclashType}`,
           `    icon: ${spec.icon}`,
+          '    empty-fallback: REJECT',
           '    use:',
           '      - AllNodes',
           `    filter: ${quoteYamlString(flPatterns.highMultiplier)}`,
@@ -433,6 +414,7 @@ function renderFlclashProfileYaml(edition) {
           `  - name: ${spec.name}`,
           `    type: ${spec.flclashType}`,
           `    icon: ${spec.icon}`,
+          '    empty-fallback: REJECT',
           '    use:',
           '      - AllNodes',
         );
@@ -615,70 +597,27 @@ function renderEgernProfileYaml(edition) {
       '        value: system',
     );
   }
+  for (const domain of [...DNS.localExact, ...DNS.egernCaptiveDomains]) {
+    push('    - domain:', `        match: ${domain}`, '        value: system');
+  }
   push(
-    '    - domain:',
-    '        match: localhost',
-    '        value: system',
-    '    - domain:',
-    '        match: captive.apple.com',
-    '        value: system',
     '    - proxy_rule_set:',
     `        match: ${EGERN_RULESETS.lan.url}`,
     '        value: system',
     `        update_interval: ${EGERN_RULESETS.lan.update_interval}`,
     '',
-    '    # Apple Intelligence / 开发 / TestFlight 前置走海外 DNS',
-    '    - proxy_rule_set:',
-    `        match: ${EGERN_RULESETS.apple_intelligence.url}`,
-    '        value: Global',
-    `        update_interval: ${EGERN_RULESETS.apple_intelligence.update_interval}`,
   );
-  for (const domain of DNS.appleDevDomains) {
-    push(
-      '    - domain_suffix:',
-      `        match: ${domain}`,
-      '        value: Global',
-    );
-  }
-  blank();
-
-  push('    # Apple 与国内域名走国内加密 DNS');
-  const appleDnsKeys = edition.egern.chinaDnsRuleSets.filter((k) => k.startsWith('apple_'));
-  const cnDnsKeys = edition.egern.chinaDnsRuleSets.filter((k) => !k.startsWith('apple_'));
-
-  for (const key of appleDnsKeys) {
-    const rs = EGERN_RULESETS[key];
-    if (!rs) throw new Error(`未定义的 Egern DNS 规则集: ${key}`);
-    push(
-      '    - proxy_rule_set:',
-      `        match: ${rs.url}`,
-      '        value: China',
-      `        update_interval: ${rs.update_interval}`,
-    );
-  }
-  for (const domain of EXTRA_DOMAINS.egernAppleCdn) {
-    push(
-      '    - domain_suffix:',
-      `        match: ${domain}`,
-      '        value: China',
-    );
-  }
-  for (const key of cnDnsKeys) {
-    const rs = EGERN_RULESETS[key];
-    if (!rs) throw new Error(`未定义的 Egern DNS 规则集: ${key}`);
-    push(
-      '    - proxy_rule_set:',
-      `        match: ${rs.url}`,
-      '        value: China',
-      `        update_interval: ${rs.update_interval}`,
-    );
-  }
-  for (const domain of EXTRA_DOMAINS.cnDirect) {
-    push(
-      '    - domain_suffix:',
-      `        match: ${domain}`,
-      '        value: China',
-    );
+  for (const [value, keys] of [['Global', edition.egern.globalDnsRuleSets], ['China', edition.egern.chinaDnsRuleSets]]) {
+    for (const key of keys) {
+      const rs = EGERN_RULESETS[key];
+      if (!rs) throw new Error(`未定义的 Egern DNS 规则集: ${key}`);
+      push(
+        '    - proxy_rule_set:',
+        `        match: ${rs.url}`,
+        `        value: ${value}`,
+        `        update_interval: ${rs.update_interval}`,
+      );
+    }
   }
   push(
     '    - domain_suffix:',
@@ -707,13 +646,9 @@ function renderEgernProfileYaml(edition) {
     if (groupId === 'proxy') {
       push('  # 主路由总开关');
     } else if (groupId === 'auto') {
-      push(
-        edition.groupOrder.includes('fallback')
-          ? '  # 智能选优与故障转移（自动选择排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）'
-          : '  # 智能选优（排除 ✨ 精选节点与高倍率节点，防止日常流量烧高倍）',
-      );
+      push('  # Smart 自动选择与地区组均排除精选和高倍率节点');
     } else if (groupId === 'star') {
-      push('  # 精选组（对含 ✨ 标记的候选节点自动测速选优）');
+      push('  # 通过 ✨ 筛选，手动选择具体节点');
     } else if (groupId === 'hk') {
       push('  # 地区自动分组');
     } else if (groupId === 'residential') {
@@ -746,17 +681,6 @@ function renderEgernProfileYaml(edition) {
         `      hidden: ${spec.hidden}`,
         '      policies:',
         ...policies.map((p) => `        - ${p}`),
-        `      icon: ${spec.icon}`,
-      );
-    } else if (spec.kind === 'composite-pool') {
-      const policies = edition.groupPolicies[groupId];
-      push(
-        `  - ${spec.egernType}:`,
-        `      name: ${spec.name}`,
-        '      policies:',
-        ...policies.map((p) => `        - ${p}`),
-        `      interval: ${spec.interval}`,
-        `      timeout: ${HEALTH_CHECK.timeoutSec}`,
         `      icon: ${spec.icon}`,
       );
     } else if (spec.kind === 'pool') {
@@ -944,8 +868,7 @@ function buildOverrideEmbeddedData(edition) {
 
   const captiveKey = DNS.captiveDomains.join(',');
   const localKey = [...DNS.localSuffixes.map((s) => `*.${s}`), ...DNS.localExact].join(',');
-  const appleIntKey = DNS.appleIntelligenceExactDomains.join(',');
-  const appleDevKey = DNS.appleDevDomains.join(',');
+  const globalRuleSetKey = `rule-set:${edition.flclash.globalDnsRuleSets.join(',')}`;
   const chinaRuleSetKey = `rule-set:${edition.flclash.chinaDnsRuleSets.join(',')}`;
 
   const dnsConfig = {
@@ -959,8 +882,7 @@ function buildOverrideEmbeddedData(edition) {
       [captiveKey]: ['system'],
       [localKey]: ['system'],
       'rule-set:private_domain': ['system'],
-      [appleIntKey]: [...DNS.globalDoH],
-      [appleDevKey]: [...DNS.globalDoH],
+      [globalRuleSetKey]: [...DNS.globalDoH],
       [chinaRuleSetKey]: [...DNS.chinaDoH],
     },
   };
@@ -981,7 +903,7 @@ function buildOverrideEmbeddedData(edition) {
     if (spec.tolerance) entry.tolerance = spec.tolerance;
     if (spec.optionalStar) entry.optionalStar = true;
 
-    if (spec.kind === 'scenario' || spec.kind === 'composite-pool') {
+    if (spec.kind === 'scenario') {
       entry.proxies = [...edition.groupPolicies[groupId]];
     } else if (spec.kind === 'system') {
       entry.proxies =
@@ -1016,13 +938,9 @@ function buildOverrideEmbeddedData(edition) {
     patterns: {
       infoCore: flPatterns.infoCore,
       highMultiplierCore: flPatterns.highMultiplierCore,
-      regions: {
-        hk: flPatterns.regions.hk.filter,
-        jp: flPatterns.regions.jp.filter,
-        sg: flPatterns.regions.sg.filter,
-        us: flPatterns.regions.us.filter,
-        ...(edition.groupOrder.includes('eu') ? { eu: flPatterns.regions.eu.filter } : {}),
-      },
+      regions: Object.fromEntries(Object.entries(flPatterns.regions)
+        .filter(([key]) => edition.groupOrder.includes(key))
+        .map(([key, pattern]) => [key, pattern.filter])),
       ...(edition.groupOrder.includes('other')
         ? { otherExcludeCore: flPatterns.otherExcludeCore }
         : {}),
@@ -1057,23 +975,25 @@ function renderFlclashOverrideJs(edition) {
 
   return `/**
  * =============================================================================
- * FlClash (Mihomo) 独立覆写脚本 - ${edition.label}
+ * FlClash (Concord) 独立覆写脚本 - ${edition.label}
  * 版本定位：${edition.summary}
  * 自动生成自 shared/（通过 node scripts/build.mjs 构建），可直接单文件复用
  *
- * 兼容客户端：FlClash / Clash Verge Rev / Mihomo Party（标准 function main(config)）
+ * FlClash 0.9.6+ 使用 Smart。标准 Mihomo 客户端请将 useSmart 改为 false。
  * 特性：
  * - 不依赖 Sub-Store，兼容普通平铺订阅与 proxy-providers 订阅（include-all: true）
  * - 自动移除已废弃顶层 global-client-fingerprint，并为缺失指纹的 TLS 节点补默认指纹
- * - 自动检测订阅是否包含精选标识节点（默认 ✨），有则生成「精选节点」并置顶 AI 服务，无则自动跳过
- * - 支持自动裁剪无匹配节点的空地区/特性分组（纯平铺订阅生效，彻底消除 COMPATIBLE 空卡片）
+ * - 纯平铺订阅中检测到精选标识（默认 ✨）时，AI 服务优先使用手动选择的精选节点
+ * - 纯平铺订阅中裁剪空地区与特性分组，远程订阅保留候选分组
  * =============================================================================
  */
 
 const USER_OPTIONS = {
+  // Concord 支持 Smart。标准 Mihomo 设为 false 使用 url-test。
+  useSmart: true,
   // 精选节点匹配正则（纯 Go RE2，如 '✨'；设为 '' 可禁用精选分组）
   starPattern: '${STAR_DEFAULT_PATTERN}',
-  // 精选分组开关：'auto' 自动检测平铺节点 | 'always' 强制生成（纯 proxy-providers 场景） | 'never' 禁用
+  // 精选分组开关：'auto' 检测平铺节点，含 provider 时保留 | 'always' 强制生成 | 'never' 禁用
   starGroupMode: 'auto',
   // 自动裁剪无匹配节点的空地区/特性分组（仅对纯平铺订阅生效；含 proxy-providers 时自动保留）
   pruneEmptyGroups: true,
@@ -1190,140 +1110,120 @@ function hasAnyMatchingProxy(proxies, filterPattern, excludePattern) {
   return false;
 }
 
+// 仅重命名与策略组冲突的平铺节点，保留已有链式代理引用。
+function disambiguateProxyNames(config) {
+  if (!Array.isArray(config.proxies)) return;
+  const used = Object.create(null);
+  const reserved = Object.create(null);
+  const renamed = Object.create(null);
+  for (const def of CONFIG_DATA.groupDefs) reserved[def.name] = true;
+  for (const p of config.proxies) if (p && p.name) used[p.name] = true;
+  for (const p of config.proxies) {
+    if (!p || !reserved[p.name]) continue;
+    const old = p.name;
+    let name = old + ' (订阅)';
+    let n = 2;
+    while (used[name] || reserved[name]) name = old + ' (订阅 ' + n++ + ')';
+    used[name] = true;
+    renamed[old] = name;
+    p.name = name;
+  }
+  for (const p of config.proxies) {
+    if (p && renamed[p['dialer-proxy']]) p['dialer-proxy'] = renamed[p['dialer-proxy']];
+  }
+}
+
 function buildProxyGroups(config, hasStarNodes, starPattern, excludeInfo) {
   const hc = CONFIG_DATA.healthCheck;
   const pt = CONFIG_DATA.patterns;
   const infoClause = excludeInfo ? pt.infoCore : '';
-  const starClause = hasStarNodes ? starPattern : '';
-  const hasProviders =
-    config['proxy-providers'] &&
-    typeof config['proxy-providers'] === 'object' &&
-    Object.keys(config['proxy-providers']).length > 0;
-  const canPruneEmpty =
-    Boolean(USER_OPTIONS.pruneEmptyGroups) &&
-    !hasProviders &&
-    Array.isArray(config.proxies) &&
-    config.proxies.length > 0;
-  const forceStar = String(USER_OPTIONS.starGroupMode || 'auto').toLowerCase() === 'always';
-
-  const candidates = [];
-  const removedNames = Object.create(null);
-  if (!hasStarNodes) {
-    removedNames['精选节点'] = true;
+  const hasProviders = Object.keys(config['proxy-providers'] || {}).length > 0;
+  const flat = !hasProviders && Array.isArray(config.proxies) && config.proxies.length > 0;
+  const canPrune = flat && USER_OPTIONS.pruneEmptyGroups;
+  const mode = String(USER_OPTIONS.starGroupMode || 'auto').toLowerCase();
+  const keepStar = hasStarNodes || (hasProviders && starPattern && mode !== 'never');
+  const regular = joinRe2Exclude([infoClause, starPattern, pt.highMultiplierCore]);
+  const removed = Object.create(null);
+  const referenced = Object.create(null);
+  const groups = [];
+  // 用户显式引用的空池保留并拒绝空池流量，避免产生悬空规则或静默直连。
+  if (Array.isArray(USER_OPTIONS.customRules)) {
+    for (const rule of USER_OPTIONS.customRules) {
+      const fields = String(rule).split(',').map((s) => s.trim());
+      if (fields[fields.length - 1] === 'no-resolve') fields.pop();
+      referenced[fields[fields.length - 1]] = true;
+    }
   }
 
-  // 第一阶段：构造候选分组，并识别纯平铺订阅下的空节点池
-  for (let i = 0; i < CONFIG_DATA.groupDefs.length; i++) {
-    const def = CONFIG_DATA.groupDefs[i];
-    if (def.optionalStar && !hasStarNodes) continue;
-
-    const group = {
-      name: def.name,
-      type: def.type,
-      icon: def.icon,
-    };
-
-    if (def.hidden) {
-      group.hidden = true;
+  for (const def of CONFIG_DATA.groupDefs) {
+    const group = { name: def.name, type: def.type, icon: def.icon };
+    if (def.hidden) group.hidden = true;
+    if (def.kind !== 'pool') {
+      group.proxies = def.proxies.slice();
+      groups.push(group);
+      continue;
     }
-
-    if (def.kind === 'scenario' || def.kind === 'system') {
-      group.proxies = def.proxies.slice();
-    } else if (def.kind === 'composite-pool') {
-      group.proxies = def.proxies.slice();
+    if (def.optionalStar && !keepStar) {
+      removed[def.name] = true;
+      if (referenced[def.name]) groups.push({ ...group, hidden: true, proxies: ['REJECT'] });
+      continue;
+    }
+    group['include-all'] = true;
+    group['empty-fallback'] = 'REJECT';
+    let exclude = joinRe2Exclude([infoClause]);
+    switch (def.poolRole) {
+      case 'auto':
+        if (!USER_OPTIONS.useSmart) group.type = 'url-test';
+        exclude = regular;
+        break;
+      case 'region':
+        group.filter = pt.regions[def.regionKey];
+        exclude = regular;
+        break;
+      case 'star':
+        group.filter = starPattern;
+        break;
+      case 'other':
+        exclude = joinRe2Exclude([infoClause, starPattern, pt.highMultiplierCore, pt.otherExcludeCore]);
+        break;
+      case 'residential':
+        group.filter = pt.residential;
+        break;
+      case 'highMultiplier':
+        group.filter = pt.highMultiplier;
+        break;
+    }
+    if (exclude) group['exclude-filter'] = exclude;
+    if (group.type === 'smart' || group.type === 'url-test') {
       group.url = hc.url;
       group['expected-status'] = hc.expectedStatus;
       group.interval = def.interval;
+      group.tolerance = def.tolerance;
       group.timeout = hc.timeout;
       group.lazy = hc.lazy;
-    } else if (def.kind === 'pool') {
-      group['include-all'] = true;
-
-      if (def.poolRole === 'auto') {
-        const ex = joinRe2Exclude([infoClause, starClause, pt.highMultiplierCore]);
-        if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.tolerance = def.tolerance;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
-      } else if (def.poolRole === 'star') {
-        group.filter = starPattern;
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.tolerance = def.tolerance;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
-      } else if (def.poolRole === 'region') {
-        group.filter = pt.regions[def.regionKey];
-        const ex = joinRe2Exclude([infoClause, starClause]);
-        if (ex) group['exclude-filter'] = ex;
-        group.url = hc.url;
-        group['expected-status'] = hc.expectedStatus;
-        group.interval = def.interval;
-        group.tolerance = def.tolerance;
-        group.timeout = hc.timeout;
-        group.lazy = hc.lazy;
-      } else if (def.poolRole === 'other') {
-        const ex = joinRe2Exclude([infoClause, starClause, pt.otherExcludeCore]);
-        if (ex) group['exclude-filter'] = ex;
-      } else if (def.poolRole === 'residential') {
-        group.filter = pt.residential;
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-      } else if (def.poolRole === 'highMultiplier') {
-        group.filter = pt.highMultiplier;
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-      } else if (def.poolRole === 'all') {
-        const ex = joinRe2Exclude([infoClause]);
-        if (ex) group['exclude-filter'] = ex;
-      }
-
-      const prunable =
-        canPruneEmpty &&
-        def.poolRole !== 'all' &&
-        !(def.poolRole === 'star' && forceStar);
-      if (prunable && !hasAnyMatchingProxy(config.proxies, group.filter, group['exclude-filter'])) {
-        removedNames[def.name] = true;
-        continue;
-      }
     }
-
-    candidates.push({ def, group });
+    // 自动选择始终保留。若只剩高倍节点，由用户明确选择，不能自动切到所有节点。
+    if (canPrune && def.poolRole !== 'all' && def.poolRole !== 'auto' &&
+        !(def.optionalStar && mode === 'always') &&
+        !hasAnyMatchingProxy(config.proxies, group.filter, exclude)) {
+      removed[def.name] = true;
+      if (!referenced[def.name]) continue;
+      group.hidden = true;
+    }
+    groups.push(group);
   }
 
-  // 第二阶段：检查复合节点池（如「故障转移」），若所引用的地区组全部被裁剪则一并移除
-  for (let i = 0; i < candidates.length; i++) {
-    const item = candidates[i];
-    if (item.def.kind === 'composite-pool') {
-      item.group.proxies = item.group.proxies.filter((name) => !removedNames[name]);
-      if (item.group.proxies.length === 0) {
-        removedNames[item.def.name] = true;
-      }
-    }
+  for (const group of groups) {
+    if (!group.proxies) continue;
+    group.proxies = group.proxies.filter((name) => !removed[name]);
+    if (!canPrune) continue;
+    let preferred;
+    if (group.name === 'AI 服务') preferred = hasStarNodes && mode !== 'always' ? '精选节点' : '美国节点';
+    if (group.name === '国际媒体' || group.name === '电报消息') preferred = '新加坡节点';
+    const i = group.proxies.indexOf(preferred);
+    if (i > 0) group.proxies.unshift(group.proxies.splice(i, 1)[0]);
   }
-
-  // 第三阶段：输出最终策略组并同步清理所有引用
-  const result = [];
-  for (let i = 0; i < candidates.length; i++) {
-    const item = candidates[i];
-    if (removedNames[item.def.name]) continue;
-
-    if (item.def.kind === 'scenario' || item.def.kind === 'system') {
-      item.group.proxies = item.group.proxies.filter((name) => !removedNames[name]);
-      if (item.group.proxies.length === 0) {
-        item.group.proxies = item.def.name === '节点选择' ? ['所有节点', 'DIRECT'] : ['节点选择', '所有节点'];
-      }
-    }
-    result.push(item.group);
-  }
-
-  return result;
+  return groups;
 }
 
 function buildRuleProviders() {
@@ -1372,9 +1272,10 @@ function main(config) {
   const enableIpv6 = Boolean(USER_OPTIONS.ipv6);
 
   // 1. 删除已废弃的顶层指纹键，并为缺失指纹的 TLS 节点补默认指纹
+  disambiguateProxyNames(config);
   patchProxyFingerprints(config, USER_OPTIONS.defaultFingerprint);
 
-  // 2. 自动检测是否包含精选标识节点（无则跳过精选节点分组，避免 COMPATIBLE）
+  // 2. 检查平铺订阅中的精选标识，远程 provider 交给内核筛选
   const hasStarNodes = detectHasStarNodes(config, starPattern, excludeInfo);
 
   // 3. 写入核心运行参数（不强行覆盖客户端管理的 mixed-port / allow-lan / tun）
@@ -1794,7 +1695,7 @@ function validateFlclashConfig(cfg, context, { isOverride = false } = {}) {
       validateGoRe2Regex(g['exclude-filter'], `${context} 策略组[${g.name}].exclude-filter`);
     }
 
-    if (g.type === 'url-test' || g.type === 'fallback') {
+    if (g.type === 'url-test' || g.type === 'smart') {
       assert(g['expected-status'] === 204, `${context}: 策略组[${g.name}] 缺少 expected-status: 204`);
     }
 
@@ -2021,6 +1922,9 @@ const NODE_FIXTURES = [
   'Hong Kong 0.5x',
   '香港 1.0x 标速',
   '香港 2x 高速',
+  '香港 1.05x',
+  '新加坡 x1.01',
+  '日本 1.00x',
   // 日本
   '🇯🇵 日本 Tokyo 01',
   'Osaka 0.5x',
@@ -2084,7 +1988,7 @@ function validateCrossPlatformParity(edition, flCfg, egCfg, egGroups) {
       `${ctx}: 策略组[${fg.name}] hidden 属性不一致`,
     );
 
-    // 场景组与复合组子策略列表一致（除广告拦截外）
+    // 场景组的子策略列表一致（除广告拦截外）
     if (Array.isArray(fg.proxies) && fg.name !== '广告拦截') {
       assert(
         JSON.stringify(fg.proxies) === JSON.stringify(eg.policies),
@@ -2093,59 +1997,50 @@ function validateCrossPlatformParity(edition, flCfg, egCfg, egGroups) {
     }
   }
 
-  // 2. 校验精选节点自动选优类型、参数与置顶策略
-  const starFlGroup = flGroups.find((g) => g.name === '精选节点');
-  const starEgGroup = egGroups.find((g) => g.name === '精选节点');
-  assert(
-    starFlGroup?.type === 'url-test' && starEgGroup?.type === 'smart',
-    `${ctx}: 精选节点必须在 FlClash 使用 url-test、在 Egern 使用 smart`,
-  );
-  assert(
-    starFlGroup.interval === HEALTH_CHECK.intervals.region &&
-      starFlGroup.url === HEALTH_CHECK.proxyTestUrl &&
-      starFlGroup['expected-status'] === HEALTH_CHECK.expectedStatus &&
-      !('interval' in starEgGroup) &&
-      !('tolerance' in starEgGroup) &&
-      !('timeout' in starEgGroup),
-    `${ctx}: 精选节点测速配置与 Egern smart 选优配置不符合预期`,
-  );
-  const aiGroup = flGroups.find((g) => g.name === 'AI 服务');
-  assert(aiGroup.proxies[0] === '精选节点', `${ctx}: AI 服务首项必须为 精选节点`);
-  for (const g of flGroups) {
-    if (g.name !== 'AI 服务' && Array.isArray(g.proxies) && g.proxies.includes('精选节点')) {
-      const starIdx = g.proxies.indexOf('精选节点');
-      const usIdx = g.proxies.indexOf('美国节点');
-      assert(
-        starIdx > usIdx,
-        `${ctx}: 非 AI 组[${g.name}] 中 精选节点 应排在常规地区组之后防误触`,
-      );
+  const visible = flGroups.filter((g) => !g.hidden);
+  const expected = { lite: 6, default: 10, full: 18 }[edition.id];
+  assert(visible.length === expected, `${ctx}: 预期 ${expected} 个可见策略组`);
+  const full = edition.id === 'full';
+  for (const groups of [flGroups, egGroups]) {
+    const auto = groups.find((g) => g.name === '自动选择');
+    const star = groups.find((g) => g.name === '精选节点');
+    assert(auto?.type === 'smart', `${ctx}: 自动选择必须使用 Smart`);
+    assert(star?.type === 'select' && !star.interval && !star.url, `${ctx}: 精选节点必须手动选择`);
+    for (const name of ['AI 服务', '国际媒体']) {
+      const g = groups.find((item) => item.name === name);
+      assert((g.proxies || g.policies)[0] === '节点选择', `${ctx}: 模板不能默认选中可能为空的分组`);
+    }
+    const finance = groups.find((g) => g.name === '金融服务');
+    if (finance) assert(!(finance.proxies || finance.policies).includes('自动选择'), `${ctx}: 金融服务禁止自动选择`);
+  }
+  assert(flCfg.rules.at(-1) === 'MATCH,节点选择' && egCfg.rules.at(-1).default.policy === '节点选择', `${ctx}: 兜底出口不一致`);
+  // 将业务识别交给上游规则集，避免两端再次积累分散的域名补丁。
+  const allowedDomains = new Set([...DNS.upstreamRules.directDomains, ...DNS.captiveDomains]);
+  for (const config of [edition.flclash, edition.egern]) {
+    for (const rule of config.ruleSections.flatMap((section) => section.rules)) {
+      if (rule.type === 'domain') assert(allowedDomains.has(rule.match), `${ctx}: 意外的手写域名 ${rule.match}`);
+      if (rule.type === 'domain_suffix') assert(rule.match === 'cn', `${ctx}: 意外的手写后缀 ${rule.match}`);
     }
   }
-  const mediaGroup = flGroups.find((g) => g.name === '国际媒体');
-  assert(
-    mediaGroup.proxies.indexOf('美国节点') > mediaGroup.proxies.indexOf('新加坡节点') &&
-      mediaGroup.proxies.indexOf('美国节点') > mediaGroup.proxies.indexOf('日本节点') &&
-      mediaGroup.proxies.indexOf('美国节点') > mediaGroup.proxies.indexOf('香港节点'),
-    `${ctx}: 国际媒体 中 美国节点 必须排在 新加坡/日本/香港 之后`,
-  );
-
-  // 金融服务防风控：不得包含 自动选择，避免高频切 IP 锁号
-  const financeGroup = flGroups.find((g) => g.name === '金融服务');
-  if (financeGroup) {
-    assert(
-      !financeGroup.proxies.includes('自动选择'),
-      `${ctx}: 金融服务 不得包含 自动选择，避免频繁切换 IP 触发风控`,
-    );
-  }
-
-  // 游戏下载直连必须排在游戏平台之前
-  const flGamesCnIdx = flCfg.rules.indexOf('RULE-SET,games_cn,DIRECT');
-  const flGamesIdx = flCfg.rules.indexOf('RULE-SET,games,游戏平台');
-  if (flGamesIdx !== -1) {
-    assert(
-      flGamesCnIdx !== -1 && flGamesCnIdx < flGamesIdx,
-      `${ctx}: FlClash 中 games_cn 直连规则必须位于 游戏平台 之前`,
-    );
+  const expectedPolicies = {
+    ai: 'AI 服务', ai_meta: 'AI 服务', apple_intelligence: 'AI 服务', streaming: '国际媒体', youtube: '国际媒体',
+    telegram_ip: full ? '电报消息' : '节点选择', game_cdn: 'DIRECT', games_cn: 'DIRECT', games: full ? '游戏平台' : '节点选择',
+    dev: full ? '开发服务' : '节点选择', microsoft: 'DIRECT', apple_services: 'DIRECT',
+  };
+  const ids = Object.fromEntries(Object.entries(EGERN_RULESETS).map(([id, entry]) => [entry.url, id]));
+  const pairs = [
+    flCfg.rules.filter((r) => r.startsWith('RULE-SET,')).map((r) => r.split(',').slice(1, 3)),
+    egCfg.rules.filter((r) => r.rule_set).map(({ rule_set: r }) => [ids[r.match], r.policy]),
+  ];
+  for (const rules of pairs) {
+    const order = rules.map(([key]) => key);
+    for (const [key, policy] of Object.entries(expectedPolicies)) {
+      assert(rules.find(([name]) => name === key)?.[1] === policy, `${ctx}: ${key} 应走 ${policy}`);
+    }
+    for (const [before, after] of [['ai_meta', 'dev'], ['apple_intelligence', 'apple_services'], ['dev', 'microsoft'],
+      ['game_cdn', 'games'], ['games_cn', 'games'], ['games', 'microsoft'], ['streaming', 'apple_services']]) {
+      assert(order.indexOf(before) < order.indexOf(after), `${ctx}: ${before} 应在 ${after} 之前`);
+    }
   }
 
   // 3. 节点筛选结果 100% 等价校验
@@ -2187,7 +2082,8 @@ function validateCrossPlatformParity(edition, flCfg, egCfg, egGroups) {
 
     // 针对关键分组断言边界正确性
     if (['香港节点', '日本节点', '新加坡节点', '美国节点', '欧洲节点'].includes(fg.name)) {
-      assert(!flMatched.some((n) => n.includes('✨')), `${ctx}: 地区组[${fg.name}]必须排除 ✨ 节点`);
+      assert(!flMatched.some((n) => n.includes('✨') || /2x|1\.05x|x1\.01|高倍|x3|1\.5x|1\.25×/.test(n)),
+        `${ctx}: 地区组[${fg.name}]必须排除精选和高倍率节点`);
     }
     if (fg.name === '日本节点') {
       assert(flMatched.includes('東京 01'), `${ctx}: 日本节点应匹配繁体中文城市名 東京`);
@@ -2206,6 +2102,8 @@ function validateCrossPlatformParity(edition, flCfg, egCfg, egGroups) {
       assert(flMatched.includes('阿姆斯特丹 02'), `${ctx}: 欧洲节点应匹配中文城市名 阿姆斯特丹`);
     }
     if (fg.name === '自动选择') {
+      assert(!flMatched.includes('香港 1.05x') && !flMatched.includes('新加坡 x1.01') && flMatched.includes('日本 1.00x'),
+        `${ctx}: 小数倍率筛选失败`);
       assert(flMatched.includes('HKG-03 1x'), `${ctx}: 自动选择应保留 1x 节点`);
       assert(flMatched.includes('Hong Kong 0.5x'), `${ctx}: 自动选择应保留 0.5x 节点`);
       assert(flMatched.includes('香港 1.0x 标速'), `${ctx}: 自动选择应保留 1.0x 节点`);
@@ -2232,7 +2130,7 @@ function runOverrideScriptInSandbox(jsSource, filename, optionOverrides = {}) {
   return sandbox.main;
 }
 
-function validateOverrideScript(edition, jsSource, filename) {
+function validateOverrideScript(edition, jsSource, filename, template) {
   const ctx = `覆写脚本[${edition.id}]`;
 
   // 1. 语法编译校验
@@ -2266,6 +2164,10 @@ function validateOverrideScript(edition, jsSource, filename) {
     `${ctx}: 全品类节点齐全时应完整保留全部 ${edition.groupOrder.length} 个策略组`,
   );
 
+  for (const key of ['dns', 'rule-providers', 'rules']) {
+    deepStrictEqual(structuredClone(outStar[key]), template[key], `${ctx}: 默认 ${key} 与模板不一致`);
+  }
+
   // 验证保留用户端口/TUN/自定义 hosts
   assert(outStar['mixed-port'] === 7899, `${ctx}: 不应强行覆盖用户 mixed-port`);
   assert(outStar.tun?.enable === true, `${ctx}: 不应强行覆盖用户 tun 设置`);
@@ -2285,14 +2187,11 @@ function validateOverrideScript(edition, jsSource, filename) {
   // 验证含 ✨ 时生成「精选节点」并置顶 AI 服务，且所有节点池使用 include-all: true
   const starGroup = outStar['proxy-groups'].find((g) => g.name === '精选节点');
   assert(Boolean(starGroup), `${ctx}: 含 ✨ 节点时必须生成 精选节点`);
-  assert(
-    starGroup.type === 'url-test' &&
-      starGroup.url === HEALTH_CHECK.proxyTestUrl &&
-      starGroup['expected-status'] === HEALTH_CHECK.expectedStatus &&
-      starGroup.interval === HEALTH_CHECK.intervals.region &&
-      starGroup.tolerance === HEALTH_CHECK.tolerance,
-    `${ctx}: 精选节点必须按延迟自动测速选优`,
-  );
+  assert(starGroup.type === 'select' && !starGroup.url && !starGroup.interval, `${ctx}: 精选节点必须手动选择`);
+  const autoGroup = outStar['proxy-groups'].find((g) => g.name === '自动选择');
+  assert(autoGroup.type === 'smart' && autoGroup['empty-fallback'] === 'REJECT', `${ctx}: 自动选择应使用 Smart 并禁止空组直连`);
+  const compat = runOverrideScriptInSandbox(jsSource, filename, { useSmart: false })(structuredClone(flatWithStar));
+  assert(compat['proxy-groups'].find((g) => g.name === '自动选择').type === 'url-test', `${ctx}: Mihomo 兼容选项无效`);
   const aiGroupStar = outStar['proxy-groups'].find((g) => g.name === 'AI 服务');
   assert(aiGroupStar.proxies[0] === '精选节点', `${ctx}: 含 ✨ 节点时 AI 服务首项必须为 精选节点`);
   for (const g of outStar['proxy-groups']) {
@@ -2341,11 +2240,6 @@ function validateOverrideScript(edition, jsSource, filename) {
     assert(!noStarNames.has('其他节点'), `${ctx}: pruneEmptyGroups 应裁剪空 其他节点`);
     assert(!noStarNames.has('家宽节点'), `${ctx}: pruneEmptyGroups 应裁剪空 家宽节点`);
     assert(!noStarNames.has('高倍率节点'), `${ctx}: pruneEmptyGroups 应裁剪空 高倍率节点`);
-    const fb = outNoStar['proxy-groups'].find((g) => g.name === '故障转移');
-    assert(
-      fb && JSON.stringify(fb.proxies) === JSON.stringify(['香港节点', '日本节点', '美国节点']),
-      `${ctx}: 故障转移应仅保留非空地区分组`,
-    );
   }
   for (const g of outNoStar['proxy-groups']) {
     if (Array.isArray(g.proxies)) {
@@ -2354,7 +2248,7 @@ function validateOverrideScript(edition, jsSource, filename) {
     }
   }
   const aiGroupNoStar = outNoStar['proxy-groups'].find((g) => g.name === 'AI 服务');
-  assert(aiGroupNoStar.proxies[0] === '美国节点', `${ctx}: 无 ✨ 时 AI 服务首项应回退为 美国节点`);
+  assert(aiGroupNoStar.proxies[0] === (edition.id === 'lite' ? '节点选择' : '美国节点'), `${ctx}: 无精选节点时 AI 服务应回退到可用组`);
 
   // 4. 场景 C：极端小众平铺订阅（仅韩国 2x 节点，所有地区组与自动选择均空）
   const nicheAirport = {
@@ -2363,8 +2257,8 @@ function validateOverrideScript(edition, jsSource, filename) {
   const outNiche = mainDefault(structuredClone(nicheAirport));
   validateFlclashConfig(outNiche, `${ctx}/niche-airport`, { isOverride: true });
   const nicheNames = new Set(outNiche['proxy-groups'].map((g) => g.name));
-  assert(!nicheNames.has('自动选择'), `${ctx}: 全高倍机场应裁剪空 自动选择`);
-  assert(!nicheNames.has('故障转移'), `${ctx}: 无常规地区时应裁剪空 故障转移`);
+  assert(outNiche['proxy-groups'].find((g) => g.name === '节点选择').proxies[0] === '自动选择',
+    `${ctx}: 仅有高倍率节点时不能自动选中计费节点`);
   assert(nicheNames.has('所有节点'), `${ctx}: 任何情况均必须保留 所有节点`);
 
   // 5. 场景 D：含 proxy-providers 订阅（不得误裁剪远程分组）
@@ -2376,14 +2270,27 @@ function validateOverrideScript(edition, jsSource, filename) {
   };
   const outProviderHybrid = mainDefault(structuredClone(providerHybrid));
   validateFlclashConfig(outProviderHybrid, `${ctx}/provider-hybrid`, { isOverride: true });
-  assert(
-    outProviderHybrid['proxy-groups'].some((g) => g.name === '新加坡节点'),
-    `${ctx}: 含 proxy-providers 时不得提前裁剪地区分组`,
-  );
-  assert(
-    !outProviderHybrid['proxy-groups'].some((g) => g.name === '精选节点'),
-    `${ctx}: 无 ✨ 平铺节点且 auto 模式应跳过 精选节点`,
-  );
+  const remote = outProviderHybrid['proxy-groups'];
+  assert(remote.some((g) => g.name === '新加坡节点') === (edition.id !== 'lite'), `${ctx}: provider 地区组应由版本决定`);
+  assert(remote.some((g) => g.name === '精选节点'), `${ctx}: 不能提前裁剪远程精选组`);
+  assert(remote.find((g) => g.name === 'AI 服务').proxies[0] === '节点选择', `${ctx}: 远程订阅不应预选空组`);
+  const remoteOnly = mainDefault({ 'proxy-providers': providerHybrid['proxy-providers'] });
+  const exclude = remoteOnly['proxy-groups'].find((g) => g.name === '自动选择')['exclude-filter'];
+  assert(compilePatternForTest(exclude).test('✨ 美国'), `${ctx}: provider 精选节点混入自动选择`);
+  const pinnedStar = runOverrideScriptInSandbox(jsSource, filename, { customRules: ['DOMAIN,example.org,精选节点'] });
+  const emptyStar = pinnedStar({ proxies: [{ name: '香港 01' }] });
+  validateFlclashConfig(emptyStar, `${ctx}/pinned-star`, { isOverride: true });
+  const hiddenStar = emptyStar['proxy-groups'].find((g) => g.name === '精选节点');
+  assert(hiddenStar?.hidden && hiddenStar.proxies[0] === 'REJECT', `${ctx}: 自定义规则引用空精选组时应拒绝连接`);
+  const duplicate = mainDefault({ proxies: [{ name: '节点选择' }, { name: '节点选择 (订阅)' }] });
+  assert(duplicate.proxies[0].name === '节点选择 (订阅 2)', `${ctx}: 重名节点未消歧`);
+  if (edition.id !== 'lite') {
+    const pinned = runOverrideScriptInSandbox(jsSource, filename, { customRules: ['DOMAIN,example.org,美国节点'] });
+    const out = pinned({ proxies: [{ name: '香港 01' }] });
+    validateFlclashConfig(out, `${ctx}/pinned`, { isOverride: true });
+    assert(out['proxy-groups'].find((g) => g.name === '美国节点')?.['empty-fallback'] === 'REJECT',
+      `${ctx}: 自定义规则指向空池时应拒绝连接`);
+  }
 
   // 6. 场景 E：USER_OPTIONS 全开关测试（starGroupMode / pruneEmptyGroups / enableAdblock / blockOverseasQuic / defaultFingerprint / ipv6 / customRules）
   const mainCustom = runOverrideScriptInSandbox(jsSource, filename, {
@@ -2400,7 +2307,7 @@ function validateOverrideScript(edition, jsSource, filename) {
   });
   validateFlclashConfig(outCustom, `${ctx}/custom-options`, { isOverride: true });
   assert(outCustom['proxy-groups'].some((g) => g.name === '精选节点'), `${ctx}: starGroupMode=always 应强制生成 精选节点`);
-  assert(outCustom['proxy-groups'].some((g) => g.name === '香港节点'), `${ctx}: pruneEmptyGroups=false 应保留空地区组`);
+  assert(outCustom['proxy-groups'].some((g) => g.name === '香港节点') === (edition.id !== 'lite'), `${ctx}: pruneEmptyGroups=false 应保留空地区组`);
   assert(!('adblock' in outCustom['rule-providers']), `${ctx}: enableAdblock=false 应移除 adblock rule-provider`);
   assert(!outCustom.rules.includes('RULE-SET,adblock,广告拦截'), `${ctx}: enableAdblock=false 应移除 adblock 规则`);
   assert(!outCustom.rules.includes(FLCLASH_BASE.quicBlockRule), `${ctx}: blockOverseasQuic=false 应关闭 QUIC 阻断`);
@@ -2523,12 +2430,13 @@ function main() {
       edition,
       fs.readFileSync(path.join(ROOT_DIR, flOverridePath), 'utf8'),
       flOverridePath,
+      flParsed,
     );
 
     outputs.push({
       edition: edition.id,
       files: [flOverridePath, flProfilePath, egProfilePath],
-      flGroups: flParsed['proxy-groups'].length,
+      flGroups: flParsed['proxy-groups'].filter((g) => !g.hidden).length,
       flProviders: Object.keys(flParsed['rule-providers']).length,
       flRules: flParsed.rules.length,
       egGroups: egGroups.length,
@@ -2542,7 +2450,7 @@ function main() {
   console.log(`\n✅ ${modeLabel}\n`);
   for (const item of outputs) {
     console.log(
-      `  [${item.edition}] 策略组=${item.flGroups} (双端 1:1) | FlClash 规则集=${item.flProviders}, 规则=${item.flRules} | Egern 规则=${item.egRules}`,
+      `  [${item.edition}] 可见策略组=${item.flGroups} (双端 1:1) | FlClash 规则集=${item.flProviders}, 规则=${item.flRules} | Egern 规则=${item.egRules}`,
     );
     for (const f of item.files) {
       console.log(`    - ${f}`);

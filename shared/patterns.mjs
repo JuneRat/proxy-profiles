@@ -29,7 +29,7 @@ export const INFO_KEYWORDS = [
 
 // 纯 Go RE2 与 PCRE 通用的高倍率匹配内核（> 1.0 倍，放行 0.5x / 1x / 1.0x）
 export const HIGH_MULTIPLIER_CORE =
-  '高倍|高倍率|(?:^|[^0-9.])(?:1\\.[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)\\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\\s*(?:1\\.[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)(?:[^0-9.]|$)';
+  '高倍|高倍率|(?:^|[^0-9.])(?:1\\.0*[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)\\s*[x×倍](?:[^A-Za-z0-9]|$)|(?:^|[^A-Za-z0-9])[x×]\\s*(?:1\\.0*[1-9]\\d*|[2-9](?:\\.\\d+)?|[1-9]\\d+(?:\\.\\d+)?)(?:[^0-9.]|$)';
 
 export const REGION_SPECS = {
   hk: {
@@ -150,6 +150,7 @@ export function buildInfoCore() {
 
 export function buildFlclashPatterns(starPattern = STAR_DEFAULT_PATTERN) {
   const infoCore = buildInfoCore();
+  const regularExclude = `(?i)${starPattern}|${HIGH_MULTIPLIER_CORE}`;
   const hkCore = buildSpecCore(REGION_SPECS.hk, 're2');
   const jpCore = buildSpecCore(REGION_SPECS.jp, 're2');
   const sgCore = buildSpecCore(REGION_SPECS.sg, 're2');
@@ -163,22 +164,23 @@ export function buildFlclashPatterns(starPattern = STAR_DEFAULT_PATTERN) {
     star: starPattern,
     highMultiplierCore: HIGH_MULTIPLIER_CORE,
     highMultiplier: `(?i)${HIGH_MULTIPLIER_CORE}`,
-    autoExclude: `(?i)${starPattern}|${HIGH_MULTIPLIER_CORE}`,
+    autoExclude: regularExclude,
     regions: {
-      hk: { filter: `(?i)${hkCore}`, excludeFilter: starPattern, core: hkCore },
-      jp: { filter: `(?i)${jpCore}`, excludeFilter: starPattern, core: jpCore },
-      sg: { filter: `(?i)${sgCore}`, excludeFilter: starPattern, core: sgCore },
-      us: { filter: `(?i)${usCore}`, excludeFilter: starPattern, core: usCore },
-      eu: { filter: `(?i)${euCore}`, excludeFilter: starPattern, core: euCore },
+      hk: { filter: `(?i)${hkCore}`, excludeFilter: regularExclude, core: hkCore },
+      jp: { filter: `(?i)${jpCore}`, excludeFilter: regularExclude, core: jpCore },
+      sg: { filter: `(?i)${sgCore}`, excludeFilter: regularExclude, core: sgCore },
+      us: { filter: `(?i)${usCore}`, excludeFilter: regularExclude, core: usCore },
+      eu: { filter: `(?i)${euCore}`, excludeFilter: regularExclude, core: euCore },
     },
     otherExcludeCore: `${hkCore}|${jpCore}|${sgCore}|${usCore}|${euCore}`,
-    otherExclude: `(?i)${starPattern}|${hkCore}|${jpCore}|${sgCore}|${usCore}|${euCore}`,
+    otherExclude: `(?i)${starPattern}|${HIGH_MULTIPLIER_CORE}|${hkCore}|${jpCore}|${sgCore}|${usCore}|${euCore}`,
     residential: `(?i)${residentialCore}`,
   };
 }
 
 export function buildEgernPatterns(starPattern = STAR_DEFAULT_PATTERN) {
   const infoCore = buildInfoCore();
+  const regularPrefix = `(?i)^(?!.*(${starPattern}|${HIGH_MULTIPLIER_CORE})).*`;
   const hkCore = buildSpecCore(REGION_SPECS.hk, 'pcre');
   const jpCore = buildSpecCore(REGION_SPECS.jp, 'pcre');
   const sgCore = buildSpecCore(REGION_SPECS.sg, 'pcre');
@@ -189,15 +191,15 @@ export function buildEgernPatterns(starPattern = STAR_DEFAULT_PATTERN) {
   return {
     infoExclude: `(?i)^(?!.*(${infoCore})).*$`,
     star: starPattern,
-    autoFilter: `(?i)^(?!.*(${starPattern}|${HIGH_MULTIPLIER_CORE})).*$`,
+    autoFilter: `${regularPrefix}$`,
     regions: {
-      hk: `(?i)^(?!.*${starPattern}).*(${hkCore})`,
-      jp: `(?i)^(?!.*${starPattern}).*(${jpCore})`,
-      sg: `(?i)^(?!.*${starPattern}).*(${sgCore})`,
-      us: `(?i)^(?!.*${starPattern}).*(${usCore})`,
-      eu: `(?i)^(?!.*${starPattern}).*(${euCore})`,
+      hk: `${regularPrefix}(${hkCore})`,
+      jp: `${regularPrefix}(${jpCore})`,
+      sg: `${regularPrefix}(${sgCore})`,
+      us: `${regularPrefix}(${usCore})`,
+      eu: `${regularPrefix}(${euCore})`,
     },
-    otherFilter: `(?i)^(?!.*(${starPattern}|${hkCore}|${jpCore}|${sgCore}|${usCore}|${euCore})).*$`,
+    otherFilter: `(?i)^(?!.*(${starPattern}|${HIGH_MULTIPLIER_CORE}|${hkCore}|${jpCore}|${sgCore}|${usCore}|${euCore})).*$`,
     residential: `(?i)${residentialCore}`,
     highMultiplier: `(?i)${HIGH_MULTIPLIER_CORE}`,
   };

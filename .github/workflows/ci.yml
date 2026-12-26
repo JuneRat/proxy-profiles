@@ -25,8 +25,8 @@ jobs:
       - name: Verify artifacts match shared/ and run full validation suite
         run: npm run check
 
-  verify-mihomo-core:
-    name: Mihomo Core Verification (mihomo -t)
+  verify-cores:
+    name: Concord and Mihomo Checks
     needs: validate-profiles
     runs-on: ubuntu-latest
     steps:
@@ -38,36 +38,36 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Download latest Mihomo binary
+      - name: Download and verify Concord and Mihomo
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ASSET_URL=$(gh api repos/MetaCubeX/mihomo/releases/latest \
-            --jq '([.assets[] | select(.name | test("^mihomo-linux-amd64-compatible-.*\\.gz$"))] + [.assets[] | select(.name | test("^mihomo-linux-amd64-v[0-9].*\\.gz$"))])[0].browser_download_url')
-          test -n "$ASSET_URL"
-          curl -fsSL "$ASSET_URL" -o /tmp/mihomo.gz
+          download_core() {
+            local repo="$1" pattern="$2" dest="$3" url digest
+            read -r url digest < <(gh api "repos/$repo/releases/latest" |
+              jq -er --arg pattern "$pattern" 'first(.assets[] | select(.name | test($pattern))) | [.browser_download_url, .digest] | @tsv')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            curl -fsSL --retry 3 "$url" -o "$dest"
+            echo "${digest#sha256:}  $dest" | sha256sum -c -
+          }
+          download_core concord-net/concord '^concord-.*-x86_64-unknown-linux-gnu$' /tmp/concord
+          download_core MetaCubeX/mihomo '^mihomo-linux-amd64-(compatible-)?v[0-9].*\.gz$' /tmp/mihomo.gz
           gunzip -f /tmp/mihomo.gz
-          chmod +x /tmp/mihomo
-          /tmp/mihomo -v
+          chmod +x /tmp/mihomo /tmp/concord
 
-      - name: Run mihomo -t against all profiles and overrides
+      - name: Verify Smart profiles in Concord desktop and Android modes
+        env:
+          CONCORD_BIN: /tmp/concord
+        run: npm run test:concord
+
+      - name: Verify url-test compatibility in standard Mihomo
         env:
           MIHOMO_BIN: /tmp/mihomo
         run: npm run test:mihomo
 
-  check-upstreams:
-    name: Upstream Rulesets & Icons Health
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Probe all upstream rulesets, icons, no-resolve safety, and Egern size budgets
+      - name: Check upstream files, domain routing and Egern text size
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          MIHOMO_BIN: /tmp/mihomo
         run: npm run upstream
